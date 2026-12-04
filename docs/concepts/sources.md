@@ -10,7 +10,7 @@ pipeline treats their events the same.
 
 | | Reflecks (VEXcode VR) | ZANY (class code) |
 |---|---|---|
-| Where the logs live | the Reflecks production server | ATLAS-invite's log store, a Postgres database on the INVITE server |
+| Where the logs live | the Reflecks production server | the log store of INVITE's fork of ATLAS, a Postgres database on the INVITE server |
 | How the daemon reads them | the REST API `GET /api/rabbitmq/vex_logs/`, with a token login | SQL on table `log_record`, as the read-only role `lmdash_reader` |
 | Student key | the student ID, lowercased | `zany:<study>:<participant ID>`, lowercased |
 | Duplicate key | `vex_log.source_event_id` | `vex_log.zany_seq` |
@@ -23,7 +23,7 @@ explains. `VEX_PROD_API_BASE` sets the server, and `PROD_USERNAME` and `PROD_PAS
 
 ## ZANY
 
-ZANY sends its learner logs to ATLAS-invite (zany.inviteai.org). ATLAS keeps only the records a
+ZANY sends its learner logs to ATLAS (zany.inviteai.org). ATLAS keeps only the records a
 participant's consent allows. The dashboard reads ATLAS's store read-only, within about a second of
 ATLAS storing a record. It needs `ZANY_LOG_DSN`, and without it the ZANY source is off. On the
 INVITE server that setting is in `/etc/lm-dashboard/zany.env`, and compose mounts the host's

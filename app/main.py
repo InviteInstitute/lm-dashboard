@@ -182,9 +182,9 @@ async def turnstile_verify(body: TurnstileVerifyRequest, request: Request, respo
 # --------------------------------------------------------------------------
 # sources: each board listens to Reflecks (VEXcode VR) or to one ZANY study
 # --------------------------------------------------------------------------
-# ZANY's logs come from ATLAS-invite's store (app/zany.py) and are for the research team only:
-# a browser unlocks them with the research login, which ATLAS checks, for UNLOCK_HOURS. A board
-# set to a ZANY study answers nothing until its browser is unlocked.
+# ZANY's logs come from the store of INVITE's fork of ATLAS (app/zany.py) and are for the research
+# team only: a browser unlocks them with the research login, which ATLAS checks, for UNLOCK_HOURS. A
+# board set to a ZANY study answers nothing until its browser is unlocked.
 REFLECKS = "reflecks"
 UNLOCK_COOKIE = "zany_unlocked"
 UNLOCK_HOURS = 12

@@ -19,8 +19,8 @@ notice the difference.
 A board listens to one source, which you pick in **Listening to** beside the Students heading.
 
 - **VEXcode VR** is the classroom logs that Reflecks collects.
-- **ZANY (class code)** is the logs ZANY sends to ATLAS-invite (zany.inviteai.org) for one study.
-  ATLAS keeps only what a participant's consent allows.
+- **ZANY (class code)** is the logs ZANY sends to INVITE's fork of ATLAS (zany.inviteai.org) for
+  one study. ATLAS keeps only what a participant's consent allows.
 
 ZANY's logs are for the research team. The first time you pick ZANY, the board asks for the
 research login, the same one as ATLAS's research pages. The browser then stays unlocked for 12

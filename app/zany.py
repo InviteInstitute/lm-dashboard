@@ -1,9 +1,9 @@
 """ZANY's study logs as a second source, beside Reflecks.
 
-ZANY sends its learner logs to ATLAS-invite (zany.inviteai.org), which keeps only the records a
-participant's consent allows, in a PostgreSQL store of its own. lm-dashboard reads that store
-read-only (role lmdash_reader, table log_record only). The daemon polls it for new rows every tick,
-as it polls Reflecks (app/pipeline/zany_source.py), and listens for the one notification ATLAS
+ZANY sends its learner logs to INVITE's fork of ATLAS (zany.inviteai.org), which keeps only the
+records a participant's consent allows, in a PostgreSQL store of its own. lm-dashboard reads that
+store read-only (role lmdash_reader, table log_record only). The daemon polls it for new rows every
+tick, as it polls Reflecks (app/pipeline/zany_source.py), and listens for the one notification ATLAS
 sends when the store commits a deletion, `zany_forgotten`, since a poll cannot see a deleted row.
 The records have Reflecks' fields (VEXcode VR's log format), so the rest of the pipeline
 treats them as it treats Reflecks events.

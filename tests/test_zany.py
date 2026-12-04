@@ -1,5 +1,6 @@
 """ZANY's study logs as a source (app/zany.py, app/pipeline/zany_source.py), against a stand-in for
-ATLAS-invite's log store: a schema in the test database with ATLAS's log_record table."""
+the log store of INVITE's fork of ATLAS: a schema in the test database with ATLAS's log_record
+table."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,7 @@ from app.turnstile import sign_cookie
 
 STUDY = "STUDY-0001"
 
-# ATLAS-invite's log_record (atlas/zany_logs.py SCHEMA), the one table lmdash_reader may read.
+# ATLAS's log_record (atlas/zany_logs.py SCHEMA), the one table lmdash_reader may read.
 LOG_RECORD = """
 CREATE TABLE log_record (
     research_participant text NOT NULL,

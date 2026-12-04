@@ -16,7 +16,7 @@ every board from one shared copy of the students' data.
 %%{init: {"flowchart": {"nodeSpacing": 35, "rankSpacing": 50}}}%%
 flowchart LR
     prod[("Reflecks production<br/>read-only source")]
-    zany[("ATLAS-invite's ZANY store<br/>read-only source")]
+    zany[("ZANY store of INVITE's fork of ATLAS<br/>read-only source")]
 
     subgraph WRITE["Write side: the daemon (one writer)"]
         direction LR
@@ -91,7 +91,7 @@ browser unlocks ZANY with the research login. [Sources](sources.md) covers how t
 
 ## The Look
 
-The dashboard uses IBM Carbon (`@carbon/react`) in INVITE's theme, the same one ATLAS-invite's
+The dashboard uses IBM Carbon (`@carbon/react`) in INVITE's theme, the same one ATLAS's
 research pages use. `frontend/src/styles/carbon.scss` builds only the Carbon components the
 dashboard uses, and `_invite-theme.scss` puts INVITE's colors on Carbon's g10 (light) and g100
 (dark) themes.

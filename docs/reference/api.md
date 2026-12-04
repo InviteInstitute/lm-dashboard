@@ -134,8 +134,8 @@ unlocked them, and once it has, the studies with records, newest activity first.
 
 ## POST /api/zany/unlock/
 
-Unlocks ZANY's logs in this browser with the research login, which ATLAS-invite checks. On success
-it sets a signed, HTTP-only `zany_unlocked` cookie that lasts 12 hours.
+Unlocks ZANY's logs in this browser with the research login, which INVITE's fork of ATLAS checks. On
+success it sets a signed, HTTP-only `zany_unlocked` cookie that lasts 12 hours.
 
 ```json title="Request"
 { "email": "researcher@example.edu", "password": "..." }

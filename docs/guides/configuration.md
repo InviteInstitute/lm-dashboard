@@ -29,8 +29,8 @@ fresh clone runs without any of them except the database and the Reflecks login.
 | `PIPELINE_IDLE_MAX` | daemon | `5.0` | the longest wait between polls when nothing is happening |
 | `PIPELINE_PAGE_LIMIT` | daemon | `500` | events per page from Reflecks |
 | `PIPELINE_REQUIRE_VIEWER` | daemon | `1` in `compose.yml`, `0` in development | arms the dead-man's switch (below) |
-| `ZANY_LOG_DSN` | API and daemon | none, so ZANY is off | ATLAS-invite's ZANY log store, read-only, like `postgresql://lmdash_reader:...@/zany?host=/var/run/postgresql`. The INVITE server keeps it in `/etc/lm-dashboard/zany.env`, which compose reads when it exists |
-| `ATLAS_URL` | API | `https://zany.inviteai.org` | ATLAS-invite, which checks the research login that unlocks ZANY |
+| `ZANY_LOG_DSN` | API and daemon | none, so ZANY is off | the ZANY log store of INVITE's fork of ATLAS, read-only, like `postgresql://lmdash_reader:...@/zany?host=/var/run/postgresql`. The INVITE server keeps it in `/etc/lm-dashboard/zany.env`, which compose reads when it exists |
+| `ATLAS_URL` | API | `https://zany.inviteai.org` | ATLAS, which checks the research login that unlocks ZANY |
 | `GOAL_RECOGNITION_ENABLED` | daemon and API | `1` | profiles each Castle Crashers run for goal evidence. `0` turns off the profiling, its storage and the sheet's Goal Evidence section |
 | `GOAL_TIMELINE_ENABLED` | daemon | `1` | also records each run's goal timeline, which is cheap |
 | `GOAL_BATTERY_ENABLED` | daemon | `1` | also runs the sensor test battery, 19 extra simulations for each program that reads a sensor. `0` sheds the heaviest goal work under load |

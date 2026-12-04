@@ -70,7 +70,7 @@ The backend is the `app/` package.
 | `app/main.py` | the API, with every route, the board and ZANY gates, and the static app |
 | `app/db.py` | all the SQL, the schema and the export, behind plain functions |
 | `app/pipeline/` | the daemon, with the Reflecks client, the pollers, the per-student workers and the inactive sweep |
-| `app/zany.py` | reading ZANY's study logs from ATLAS-invite's store, and the research login |
+| `app/zany.py` | reading ZANY's study logs from the store of INVITE's fork of ATLAS, and the research login |
 | `app/goal_evidence.py` | shapes the goal engine's per-run profiles for the student sheet |
 | `app/turnstile.py` | the Cloudflare Turnstile gate |
 | `app/config.py`, `app/constants.py` | settings from the environment, and the numbers you can tune |

@@ -21,8 +21,8 @@ flowchart LR
     api --> dash["Researcher<br/>dashboard"]
 ```
 
-The full documentation is at <https://docs.inviteai.org/lm-dashboard/>, beside the ZANY and ATLAS
-docs. Run `zensical serve` to preview it locally on port 4000.
+The full documentation is at <https://docs.inviteai.org/lm-dashboard/>, beside the ZANY and INVITE's
+ATLAS docs. Run `zensical serve` to preview it locally on port 4000.
 
 ## Quick Start
 

@@ -211,7 +211,7 @@ _SCHEMA = [
     # without this every rehydrate is a full scan that grows with the log.
     "CREATE INDEX IF NOT EXISTS ix_vex_student_lower ON vex_log(lower(studentID))",
     "CREATE INDEX IF NOT EXISTS ix_vex_event_time ON vex_log(event_time)",
-    # A ZANY row (app/zany.py) is keyed by its seq in ATLAS's log store; its source_event_id
+    # A ZANY row (app/zany.py) is keyed by its seq in INVITE's ATLAS's log store; its source_event_id
     # stays NULL, since a ZANY record's own id only counts within one page session.
     "ALTER TABLE vex_log ADD COLUMN IF NOT EXISTS zany_seq BIGINT",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_vex_zany_seq ON vex_log(zany_seq)",
@@ -1059,7 +1059,7 @@ def _purge_student(con, sid):
 
 
 def forget_student(sid):
-    """Drop a student's mirror and models and backfill them again from the source: ATLAS
+    """Drop a student's mirror and models and backfill them again from the source: INVITE's ATLAS
     deleted some of a ZANY student's records, so only what its store still has comes back.
     The roster, presence, picks and notes stay, being the researcher's own."""
     sid = canon_id(sid)
@@ -1072,8 +1072,8 @@ ZANY_LIKE = "zany:%"  # a parameter, as a literal % in a query with parameters m
 
 
 def forget_all_zany():
-    """Drop every ZANY student's mirror and models, to backfill them from ATLAS's store: the
-    daemon does this on starting, so nothing ATLAS deleted while it was down survives."""
+    """Drop every ZANY student's mirror and models, to backfill them from INVITE's ATLAS's store: the
+    daemon does this on starting, so nothing INVITE's ATLAS deleted while it was down survives."""
     with write_txn() as con:
         sids = {
             r["sid"]

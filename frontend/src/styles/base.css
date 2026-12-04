@@ -1,7 +1,8 @@
-/* The dashboard runs on IBM Carbon in INVITE's theme (carbon.scss, shared with ATLAS-invite's
-   researcher pages). Its own styles are split by area, loaded in this order by main.jsx: base,
-   header, board, feed, sheet, goals. The --lmd-* names below point at Carbon's tokens, so
-   flipping [data-theme] on <html> switches Carbon and the dashboard's own marks together. */
+/* The dashboard runs on IBM Carbon in INVITE's theme (carbon.scss, shared with the
+   researcher pages of INVITE's fork of ATLAS). Its own styles are split by area, loaded in this
+   order by main.jsx: base, header, board, feed, sheet, goals. The --lmd-* names below point at
+   Carbon's tokens, so flipping [data-theme] on <html> switches Carbon and the dashboard's own
+   marks together. */
 :root {
   --lmd-font:
     "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;

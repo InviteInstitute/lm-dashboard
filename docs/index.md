@@ -38,8 +38,8 @@ and settings. A Cloudflare Turnstile check keeps bots off the API. All the board
 each student's data, so a student that two researchers watch is still pulled from production only
 once.
 
-A board can also listen to a ZANY study instead of Reflecks. ZANY's logs come from ATLAS-invite,
-and the research login unlocks them.
+A board can also listen to a ZANY study instead of Reflecks. ZANY's logs come from INVITE's fork of
+INVITE's ATLAS, and the research login unlocks them.
 
 ## The Five Triggers
 

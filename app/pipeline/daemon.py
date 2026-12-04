@@ -85,9 +85,9 @@ def main():
     # Hide any prior session without deleting it: workers rehydrate from
     # session-only events, and we re-materialize every tracked student now so their
     # card reads empty at startup (the raw vex_log stays intact and recoverable).
-    # ZANY (app/zany.py): rebuild every ZANY student from ATLAS's store, so nothing ATLAS
+    # ZANY (app/zany.py): rebuild every ZANY student from INVITE's ATLAS's store, so nothing INVITE's ATLAS
     # deleted while the daemon was down survives (tracked students are backfilled on their own);
-    # poll it every tick from the session cutoff on; listen for ATLAS's deletions.
+    # poll it every tick from the session cutoff on; listen for INVITE's ATLAS's deletions.
     zcursor = listener = None
     if zany.enabled():
         db.forget_all_zany()
@@ -96,7 +96,7 @@ def main():
         log.info("ZANY source on")
 
     def pause(seconds):
-        """Sleep until the next tick, waking at once when ATLAS says ZANY records were deleted.
+        """Sleep until the next tick, waking at once when INVITE's ATLAS says ZANY records were deleted.
         That drops the student's mirror and models at once; they are backfilled again from what
         the store still has."""
         if listener is None:

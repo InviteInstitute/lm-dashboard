@@ -105,5 +105,5 @@ ZANY students are keyed `zany:<study>:<participant ID>`, so they never collide w
 |---|---|
 | Many boards write at once | researchers add notes and picks at the same time, and Postgres handles that where SQLite's single writer lock would queue them |
 | Real tenancy | foreign keys and unique keys like `(workspace_id, studentID)` keep boards apart |
-| `LISTEN` and `NOTIFY` | the daemon listens for ATLAS's deletions in ZANY's store |
+| `LISTEN` and `NOTIFY` | the daemon listens for INVITE's ATLAS's deletions in ZANY's store |
 | Still one command | it is one more container in the same compose stack |

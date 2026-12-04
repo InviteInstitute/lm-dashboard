@@ -70,7 +70,7 @@ The backend is the `app/` package.
 | `app/main.py` | the API, with every route, the board and ZANY gates, and the static app |
 | `app/db.py` | all the SQL, the schema and the export, behind plain functions |
 | `app/pipeline/` | the daemon, with the Reflecks client, the pollers, the per-student workers and the inactive sweep |
-| `app/zany.py` | reading ZANY's study logs from ATLAS-invite's store, and the research login |
+| `app/zany.py` | reading ZANY's study logs from the store of INVITE's fork of ATLAS, and the research login |
 | `app/goal_evidence.py` | shapes the goal engine's per-run profiles for the student sheet |
 | `app/turnstile.py` | the Cloudflare Turnstile gate |
 | `app/config.py`, `app/constants.py` | settings from the environment, and the numbers you can tune |
@@ -128,7 +128,7 @@ server by hand.
 
 The docs are the pages in `docs/`, with their nav in `zensical.toml`. They are published as the
 Learner Modeling Dashboard section of [docs.inviteai.org](https://docs.inviteai.org/lm-dashboard/),
-which also holds the ZANY and ATLAS docs. That site's theme, home page and build live in
+which also holds the ZANY and INVITE's ATLAS docs. That site's theme, home page and build live in
 InviteInstitute/docs, and the INVITE server rebuilds it within two minutes of a change here.
 `.github/workflows/docs.yml` keeps the pages up to date on every push to `main`. It calls
 `.github/workflows/docs-bot.yml`, the docs bot that zany, atlas-invite and agent call too, so the

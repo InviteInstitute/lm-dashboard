@@ -1,6 +1,6 @@
-// The IBM Carbon styles the dashboard uses, in INVITE's theme (shared with ATLAS-invite's
-// researcher pages). Only the components the dashboard renders; Carbon loads no fonts, since
-// index.html loads IBM Plex.
+// The IBM Carbon styles the dashboard uses, in INVITE's theme (shared with the
+// researcher pages of INVITE's fork of ATLAS). Only the components the dashboard renders; Carbon
+// loads no fonts, since index.html loads IBM Plex.
 
 @use "@carbon/styles/scss/config" with (
   $css--font-face: false,

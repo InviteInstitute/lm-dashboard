@@ -3,16 +3,16 @@
 ZANY sends its learner logs to INVITE's fork of ATLAS (zany.inviteai.org), which keeps only the
 records a participant's consent allows, in a PostgreSQL store of its own. lm-dashboard reads that
 store read-only (role lmdash_reader, table log_record only). The daemon polls it for new rows every
-tick, as it polls Reflecks (app/pipeline/zany_source.py), and listens for the one notification ATLAS
+tick, as it polls Reflecks (app/pipeline/zany_source.py), and listens for the one notification INVITE's ATLAS
 sends when the store commits a deletion, `zany_forgotten`, since a poll cannot see a deleted row.
 The records have Reflecks' fields (VEXcode VR's log format), so the rest of the pipeline
 treats them as it treats Reflecks events.
 
-A ZANY student is keyed `zany:<study>:<participant ID>` (STUDY-0001 is ATLAS's name for the
+A ZANY student is keyed `zany:<study>:<participant ID>` (STUDY-0001 is INVITE's ATLAS's name for the
 study), so they never collide with a Reflecks student ID. A store row is keyed by its `seq`, which
-ATLAS numbers as it stores rows; a record's own `id` only counts within one page session.
+INVITE's ATLAS numbers as it stores rows; a record's own `id` only counts within one page session.
 
-Reading ZANY's logs needs the research login: lm-dashboard signs in to ATLAS with what a person
+Reading ZANY's logs needs the research login: lm-dashboard signs in to INVITE's ATLAS with what a person
 typed, asks whether the account is a researcher, and signs out (`researcher_login`).
 """
 
@@ -58,7 +58,7 @@ def connect():
 
 def _event(seq, study, stored_at, record):
     """A store row as the pipeline's normalized event (poller._normalize's shape). The time is
-    when ATLAS stored it, the server's clock, as Reflecks' received_at is."""
+    when INVITE's ATLAS stored it, the server's clock, as Reflecks' received_at is."""
     return {
         "studentID": key(study, record.get("studentID") or ""),
         "classCode": record.get("classCode") or "",
@@ -72,7 +72,7 @@ def _event(seq, study, stored_at, record):
 
 
 def rows_since(con, studies, start, after=None, limit=PAGE):
-    """The rows of `studies` (ATLAS's names, STUDY-0001) stored from `start` on, oldest first, by
+    """The rows of `studies` (INVITE's ATLAS's names, STUDY-0001) stored from `start` on, oldest first, by
     (stored_at, seq); `after` is the last (stored_at, seq) of the page before. Walks the store's
     index log_record_recent (research_study, stored_at, seq)."""
     sql = (
@@ -103,7 +103,7 @@ def student_rows(con, student_id, since=None):
 
 
 def studies():
-    """The studies with records in the store, newest activity first: ATLAS's name for each, the
+    """The studies with records in the store, newest activity first: INVITE's ATLAS's name for each, the
     study code students type, how many participants have records, and when the last came in."""
     with connect() as con:
         rows = con.execute(
@@ -132,7 +132,7 @@ def participants(study):
 
 
 class Listener:
-    """A connection listening for ATLAS's notifications; reconnects after a failure."""
+    """A connection listening for INVITE's ATLAS's notifications; reconnects after a failure."""
 
     def __init__(self):
         self.con = None
@@ -165,7 +165,7 @@ class LoginFailed(Exception):
 
 
 def researcher_login(email, password):
-    """Check a login against ATLAS: sign in with it, ask whether the account is a researcher, sign
+    """Check a login against INVITE's ATLAS: sign in with it, ask whether the account is a researcher, sign
     out. Stores nothing. Raises LoginFailed with a message for the person."""
     try:
         with httpx.Client(base_url=config.ATLAS_URL, timeout=10) as s:
@@ -178,7 +178,7 @@ def researcher_login(email, password):
             finally:
                 s.post("/api/method/logout")
     except httpx.HTTPError as e:
-        log.warning("ATLAS login check failed: %s", e)
-        raise LoginFailed("ATLAS didn't answer. Try again in a minute.") from e
+        log.warning("INVITE's ATLAS login check failed: %s", e)
+        raise LoginFailed("INVITE's ATLAS didn't answer. Try again in a minute.") from e
     if not researcher:
         raise LoginFailed("That login isn't a researcher's.")

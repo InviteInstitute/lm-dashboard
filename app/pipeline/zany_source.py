@@ -1,4 +1,4 @@
-"""The daemon's ZANY source (app/zany.py): new study rows from ATLAS's log store, and backfill for
+"""The daemon's ZANY source (app/zany.py): new study rows from INVITE's ATLAS's log store, and backfill for
 a newly tracked ZANY student. Like the Reflecks poller, it polls every tick, stores a row before
 routing it to the student's worker, and keeps a cursor: the newest stored_at seen in the tracked
 students' studies."""
@@ -29,10 +29,10 @@ def _persist(norm):
 
 
 # As Reflecks' drain re-reads an overlap (poller.drain's overlap_seconds), each drain reads again
-# the rows stored in the last OVERLAP before the newest it has seen: ATLAS stamps a row before its
+# the rows stored in the last OVERLAP before the newest it has seen: INVITE's ATLAS stamps a row before its
 # transaction commits, so a row can turn up after a newer one. Rows already stored are skipped.
 # ponytail: a row whose transaction takes longer than OVERLAP to commit is missed until the daemon
-# restarts (which rebuilds every ZANY student); ATLAS's insert is one statement, so only a stuck
+# restarts (which rebuilds every ZANY student); INVITE's ATLAS's insert is one statement, so only a stuck
 # store does that. Number the rows by commit (xid8 column) if that is ever not enough.
 OVERLAP = timedelta(seconds=5)
 
@@ -53,7 +53,7 @@ def drain(cursor, tracked, since=None):
     studies = {zany.split(sid)[0].upper() for sid in tracked if zany.is_zany(sid)}
     if not studies:
         return 0
-    # ATLAS names studies STUDY-0001; a tracked ID is case-folded (db.canon_id).
+    # INVITE's ATLAS names studies STUDY-0001; a tracked ID is case-folded (db.canon_id).
     starts = [t for t in (since, cursor.last_event_time and cursor.last_event_time - OVERLAP) if t]
     start = max(starts, default=datetime.min.replace(tzinfo=UTC))
     seen = (cursor.last_event_time, cursor.last_source_id)

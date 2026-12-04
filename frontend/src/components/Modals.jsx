@@ -16,8 +16,8 @@ export const UnlockModal = ({ unlock, onChange, onSubmit, onClose }) => (
     onRequestSubmit={onSubmit}
   >
     <p className="unlock-intro">
-      ZANY's logs are for the research team. Use the same login as ATLAS's research pages; ATLAS
-      checks it. This browser stays unlocked for 12 hours.
+      ZANY's logs are for the research team. Use the same login as the research pages of INVITE's
+      ATLAS, which checks it. This browser stays unlocked for 12 hours.
     </p>
     <TextInput
       id="unlock-email"

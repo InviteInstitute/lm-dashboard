@@ -183,7 +183,7 @@ async def turnstile_verify(body: TurnstileVerifyRequest, request: Request, respo
 # sources: each board listens to Reflecks (VEXcode VR) or to one ZANY study
 # --------------------------------------------------------------------------
 # ZANY's logs come from the store of INVITE's fork of ATLAS (app/zany.py) and are for the research
-# team only: a browser unlocks them with the research login, which ATLAS checks, for UNLOCK_HOURS. A
+# team only: a browser unlocks them with the research login, which INVITE's ATLAS checks, for UNLOCK_HOURS. A
 # board set to a ZANY study answers nothing until its browser is unlocked.
 REFLECKS = "reflecks"
 UNLOCK_COOKIE = "zany_unlocked"
@@ -265,7 +265,7 @@ def zany_status(request: Request):
 
 @app.post("/api/zany/unlock/")
 def zany_unlock(body: UnlockBody, request: Request, response: Response):
-    """Unlock ZANY's logs in this browser with the research login, which ATLAS checks."""
+    """Unlock ZANY's logs in this browser with the research login, which INVITE's ATLAS checks."""
     if not zany.enabled():
         raise HTTPException(status_code=404, detail="ZANY's logs aren't connected here.")
     ip, now = _client_ip(request), time.monotonic()

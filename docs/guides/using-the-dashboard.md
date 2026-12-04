@@ -20,14 +20,14 @@ A board listens to one source, which you pick in **Listening to** beside the Stu
 
 - **VEXcode VR** is the classroom logs that Reflecks collects.
 - **ZANY (class code)** is the logs ZANY sends to INVITE's fork of ATLAS (zany.inviteai.org) for
-  one study. ATLAS keeps only what a participant's consent allows.
+  one study. INVITE's ATLAS keeps only what a participant's consent allows.
 
 ZANY's logs are for the research team. The first time you pick ZANY, the board asks for the
-research login, the same one as ATLAS's research pages. The browser then stays unlocked for 12
-hours. Five wrong tries lock it for ten minutes.
+research login, the same one as INVITE's ATLAS's research pages. The browser then stays unlocked for
+12 hours. Five wrong tries lock it for ten minutes.
 
 On a ZANY board, you track participants by the IDs they typed (R01, R02), or click **Track
-everyone in** to add the whole study. Cards show those IDs. When ATLAS deletes some of a
+everyone in** to add the whole study. Cards show those IDs. When INVITE's ATLAS deletes some of a
 participant's records, the dashboard drops what it made from them and rebuilds it from what is
 left. Each board keeps its own roster per source, so switching back to VEXcode VR shows your
 Reflecks students again. [Sources](../concepts/sources.md) has the details.

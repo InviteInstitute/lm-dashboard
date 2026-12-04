@@ -128,7 +128,7 @@ server by hand.
 
 The docs are the pages in `docs/`, with their nav in `zensical.toml`. They are published as the
 Learner Modeling Dashboard section of [docs.inviteai.org](https://docs.inviteai.org/lm-dashboard/),
-which also holds the ZANY and ATLAS docs. That site's theme, home page and build live in
+which also holds the ZANY and INVITE's ATLAS docs. That site's theme, home page and build live in
 InviteInstitute/docs, and the INVITE server rebuilds it within two minutes of a change here.
 `.github/workflows/docs.yml` keeps the pages up to date on every push to `main`. It calls
 `.github/workflows/docs-bot.yml`, the docs bot that zany, atlas-invite and agent call too, so the

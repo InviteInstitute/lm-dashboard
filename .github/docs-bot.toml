@@ -4,7 +4,9 @@ about = """
 lm-dashboard, the Learner Modeling Dashboard. Its docs are the Markdown pages in docs/, with
 their nav in zensical.toml, plus the README.md on GitHub. They are published as the Learner
 Modeling Dashboard section of docs.inviteai.org. Readers are the researchers who use the board
-and the developers who run and change it, technical and semi-technical."""
+and the developers who run and change it, technical and semi-technical.
+Call the app at atlas-invite INVITE's fork of ATLAS at its first mention on a page and
+INVITE's ATLAS after that, never ATLAS alone. Repo, branch and code names keep atlas-invite."""
 new_page_rule = "Add each one to the nav in zensical.toml."
 
 writable = ["docs/*.md", "README.md", "zensical.toml"]

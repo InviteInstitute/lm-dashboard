@@ -91,7 +91,7 @@ browser unlocks ZANY with the research login. [Sources](sources.md) covers how t
 
 ## The Look
 
-The dashboard uses IBM Carbon (`@carbon/react`) in INVITE's theme, the same one ATLAS's
+The dashboard uses IBM Carbon (`@carbon/react`) in INVITE's theme, the same one INVITE's ATLAS's
 research pages use. `frontend/src/styles/carbon.scss` builds only the Carbon components the
 dashboard uses, and `_invite-theme.scss` puts INVITE's colors on Carbon's g10 (light) and g100
 (dark) themes.

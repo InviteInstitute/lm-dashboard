@@ -1,6 +1,6 @@
 // Where this board listens: Reflecks (VEXcode VR), or one ZANY study
 // ("zany:STUDY-0001"). ZANY's logs need the research login, which the server
-// checks with ATLAS. Picking a source changes it for the whole board, so the
+// checks with INVITE's ATLAS. Picking a source changes it for the whole board, so the
 // board reloads (`onChanged`) after a switch.
 import React from "react";
 import api from "../api";

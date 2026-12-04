@@ -39,7 +39,7 @@ each student's data, so a student that two researchers watch is still pulled fro
 once.
 
 A board can also listen to a ZANY study instead of Reflecks. ZANY's logs come from INVITE's fork of
-ATLAS, and the research login unlocks them.
+INVITE's ATLAS, and the research login unlocks them.
 
 ## The Five Triggers
 

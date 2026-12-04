@@ -1,5 +1,5 @@
 """ZANY's study logs as a source (app/zany.py, app/pipeline/zany_source.py), against a stand-in for
-the log store of INVITE's fork of ATLAS: a schema in the test database with ATLAS's log_record
+the log store of INVITE's fork of ATLAS: a schema in the test database with INVITE's ATLAS's log_record
 table."""
 
 import json
@@ -15,7 +15,7 @@ from app.turnstile import sign_cookie
 
 STUDY = "STUDY-0001"
 
-# ATLAS's log_record (atlas/zany_logs.py SCHEMA), the one table lmdash_reader may read.
+# INVITE's ATLAS's log_record (atlas/zany_logs.py SCHEMA), the one table lmdash_reader may read.
 LOG_RECORD = """
 CREATE TABLE log_record (
     research_participant text NOT NULL,
@@ -49,7 +49,7 @@ def store(monkeypatch):
 
 
 def keep(pid, i, event="blockCreated", study=STUDY, code="DEMO", at=None):
-    """Store one record as ATLAS's zany_logs.add does; returns its seq."""
+    """Store one record as INVITE's ATLAS's zany_logs.add does; returns its seq."""
     record = {
         "id": 1793216880123000 + i,
         "eventType": event,
@@ -98,7 +98,7 @@ def test_drain_rereads_the_overlap_so_a_row_that_commits_late_is_seen():
     keep("R01", 0, at=now)
     cursor = zany_source.get_cursor()
     assert zany_source.drain(cursor, {sid}) == 1
-    # Stamped before the row above, committed after the drain, as a slow ATLAS request does.
+    # Stamped before the row above, committed after the drain, as a slow INVITE's ATLAS request does.
     keep("R01", 1, at=now - timedelta(seconds=2))
     assert zany_source.drain(cursor, {sid}) == 1
     keep("R01", 2, at=now - zany_source.OVERLAP - timedelta(seconds=1))  # later than the overlap

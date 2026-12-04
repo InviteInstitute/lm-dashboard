@@ -13,7 +13,7 @@ dependencies = [
     "psycopg[binary]==3.3.4",      # data layer (API + daemon), pooled via psycopg-pool
     "psycopg-pool==3.3.1",
     "itsdangerous==2.2.0",         # signs the Turnstile "solved the widget" cookie (app/turnstile)
-    "httpx==0.28.1",               # Turnstile siteverify, the prod client, the ATLAS login check
+    "httpx==0.28.1",               # Turnstile siteverify, the prod client, the login check against INVITE's ATLAS
     "python-dotenv==1.2.2",
     # The trigger + learner-model engine (and its apted dependency) come from the
     # agent-lm-packages submodule, installed editable from vendor/ (see the

@@ -29,21 +29,16 @@ def test_nested_block_creates_edge():
     ]
 
 
-def test_shadow_dropped_by_default_kept_when_requested():
-    xml = '<xml><shadow type="math_number" id="s"></shadow></xml>'
-    assert xml_to_block_ast(xml)["roots"] == []  # shadow dropped
-    assert xml_to_block_ast(xml, keep_shadow=True)["roots"] == ["s"]  # kept
-
-
-def test_shadow_inside_a_value_kept_when_requested():
+def test_shadow_value_becomes_a_field_of_its_block():
     xml = (
         '<xml><block type="math_arithmetic" id="a">'
-        '<value name="A"><shadow type="math_number" id="s"></shadow></value></block></xml>'
+        '<value name="A"><shadow type="math_number" id="s">'
+        '<field name="NUM">100</field></shadow></value></block></xml>'
     )
-    # default: the shadow child is dropped; with keep_shadow it becomes a real edge
-    assert xml_to_block_ast(xml)["edges"] == []
-    kept = xml_to_block_ast(xml, keep_shadow=True)
-    assert any(e["target"] == "s" for e in kept["edges"])
+    out = xml_to_block_ast(xml)
+    # the shadow is not a node, but the value typed into it is kept on its block
+    assert list(out["nodes"]) == ["a"] and out["edges"] == []
+    assert out["nodes"]["a"]["fields"] == {"A.NUM": "100"}
 
 
 def test_block_without_id_gets_generated_id():

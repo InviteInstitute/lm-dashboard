@@ -1,109 +1,69 @@
 ---
-description: The Postgres tables, what is shared and what belongs to one board, and the rules db.py keeps.
+description: Find the tables for shared events, board notes, settings and live updates.
 ---
 
-# Data Model
+# Data model
 
-Everything lives in Postgres. All the SQL is in `app/db.py` (psycopg 3, no ORM), so the whole query
-surface is in one file. Timestamps are `timestamptz` and flags are `boolean`.
+`app/db.py` uses psycopg 3 to manage the Dashboard's PostgreSQL database.
+Each tracked student has one event history. Each board has its own observations and settings.
 
 ## Tables
 
 ```mermaid
-flowchart LR
-    subgraph truth["Event log: the source of truth, append-only"]
-        msg[("message")]
-        vex[("vex_log")]
-    end
-    subgraph cache["Derived state: a cache you can rebuild"]
-        ss[("student_state")]
-        te[("trigger_event")]
-        gp[("goal_profile")]
-        sw[("switch_event")]
-    end
-    cur[("ingest_cursor")]
-    vex -->|"replay"| ss
-    vex -->|"replay"| te
-    vex -->|"replay"| gp
-    vex -->|"replay"| sw
-    cur -. "how far ingest has read" .-> vex
+flowchart TB
+    accTitle: Shared data and board records
+    accDescr: Workers derive student state from the event log. The API combines that state with a board's roster and observations.
+    cursor["Source cursors"] -.-> log[("Event log")]
+    log --> worker["Student worker"]
+    worker --> state[("Shared results")]
+    state --> view["Board view"]
+    board[("Roster and<br/>observations")] --> view
 ```
 
-| Group | Tables | What they hold |
-|---|---|---|
-| Event log | `message`, `vex_log` | every raw event, append-only, each with a unique `source_event_id` (Reflecks) or `zany_seq` (ZANY). Shared |
-| Cursors | `ingest_cursor` | how far each source has been read, one row for Reflecks (`vex_poll`) and one for ZANY (`zany`). Shared |
-| Derived state | `student_state`, `trigger_event`, `goal_profile`, `switch_event` | what the daemon works out, one set per student. Shared |
-| Boards | `workspace` | one row per browser, found by the board ID it sends |
-| Roster | `tracked_student` | a board's students with its presence and picked flags, unique on `(workspace_id, studentID)` |
-| Researcher input | `note`, `pick_event`, `trigger_ack`, `outbox` | a board's notes, its pick history, the alerts it dismissed, and inputs that failed to save |
-| Board settings | `workspace_setting` | per-board keys, which are `source`, `polling_enabled`, `disabled_triggers`, `viewer_last_seen` and `reset_at` |
-| Shared settings | `meta` | the daemon's current session (`session_start`) |
-| Change counters | `channel_rev` | one counter per live-stream channel |
+| Scope | Tables | Contents |
+| --- | --- | --- |
+| Shared | `message`, `vex_log` | Raw events, keyed by `source_event_id` for Reflecks or `zany_seq` for ZANY |
+| Shared | `ingest_cursor` | Read positions for `vex_poll` and `zany` |
+| Shared | `student_state`, `goal_profile` | Current card and per-run goal evidence |
+| Shared | `trigger_event`, `switch_event` | Alerts and identity changes |
+| Shared | `meta`, `channel_rev` | Session start and live channel counters |
+| Board | `workspace`, `tracked_student` | Browser key, roster, presence and interview selection |
+| Board | `note`, `pick_event`, `trigger_ack`, `outbox` | Notes, pick history, dismissed alerts and failed writes |
+| Board | `workspace_setting` | Source, polling, disabled triggers, last viewer time and reset time |
 
-!!! tip
-    The derived tables are a cache of the event log. Drop them, replay `vex_log`, and they come back
-    the same. A board's [reset](../guides/using-the-dashboard.md#reset) doesn't touch them. It only
-    hides what came before it on that board.
+## Tables the log can't rebuild
 
-## Tables The Log Can't Rebuild
+Program events cannot recover a researcher's observations, selections or dismissals.
+[Reset](../guides/using-the-dashboard.md#reset) saves a ZIP before clearing those records.
+It keeps the roster, presence, shared activity and [outbox](read-path.md#saving-a-researchers-input).
 
-`note` and `pick_event` hold the researchers' own observations. A reset writes them to a CSV backup
-before it clears them.
+The `bump_rev()` trigger updates `channel_rev` on changes to student state, goals, triggers, switches or the roster.
+Each channel gets its counter on first use.
 
-`outbox` keeps a researcher's input word for word when its write failed every retry. Nothing else
-holds a copy, so a reset leaves it alone and the export includes it. See
-[saving a researcher's input](read-path.md#saving-a-researchers-input).
+## Shared or per board
 
-`channel_rev` holds one counter row per dashboard channel. A Postgres trigger function,
-`bump_rev()`, bumps the right one on every write to a source table, and adds the row on a
-channel's first write. The live stream reads these counters instead of scanning tables. They are derived too, so losing them is
-harmless, since the next write sets them again.
+A student on two boards needs one import and one analysis. Removing the last roster entry deletes the shared events and results.
+ZANY also [refreshes its local copy after a deletion](sources.md#zany).
 
-## Shared Or Per Board
+`trigger_ack` hides an alert on one board. The shared `trigger_event.acknowledged` flag controls repeat inactivity alerts.
+Acknowledging an identity switch changes the shared `switch_event` for all boards.
 
-The raw events and everything worked out from them belong to the student, so every board shares
-them. A student that two researchers watch is pulled from production and analyzed once.
+## One student, any casing
 
-What belongs to a board is the researcher's layer on top. That is which students the board
-tracks, its notes and picks, the alerts it dismissed and its settings. Dismissals live in
-`trigger_ack`, because the shared `trigger_event` row can't hold one board's dismissal. (The row's
-own `acknowledged` flag is still set, since the inactive re-alert reads it.)
+`canon_id` trims and lowercases a Reflecks ID. `Cobra3` and `cobra3` therefore share one history.
+`student_state.display_id` keeps the latest spelling. Changes in capitalization or class code create switch records.
+Check these before treating the history as one person's work.
 
-Removing a student from a board deletes their shared data only once no board tracks them.
+ZANY uses `zany:<study>:<participant ID>` in lowercase to separate studies.
 
-## One Student, Any Casing
+## Rules in db.py
 
-A VEX handle is unique only within a class, and it sometimes arrives in a different casing (`cobra3`
-or `Cobra3`). `db.canon_id` lowercases every key the derived tables use, so those are one student.
-`student_state.display_id` keeps the newest raw casing for the screen. `switch_event` records when a
-tracked handle changes casing or shows up under a new class code, and that feeds the
-identity-switch toasts.
-
-ZANY students are keyed `zany:<study>:<participant ID>`, so they never collide with a Reflecks ID.
-
-## Rules In db.py
-
-??? note "Column names"
-    Postgres folds unquoted names to lower case, so a row comes back as a dict keyed `studentid`,
-    not `studentID`. The functions that hand rows to the API spell the keys out again.
-
-??? note "Timestamps"
-    Every timestamp is `timestamptz`, and every session runs in UTC, so the code passes and gets
-    aware UTC datetimes and the API sends ISO times with an offset. Databases made before November
-    2026 kept timestamps as UTC text and flags as 0 or 1. `init_db` converts them in place once,
-    inside its own transaction and under an advisory lock, so the API and the daemon never race it.
-
-??? note "JSON"
-    `runs`, `episodes`, `detail` and `profile` are JSON stored as text, written with `json.dumps`
-    and read with `json.loads`. Where SQL needs to look inside one, it casts to `jsonb`, as the
-    momentary trigger's duplicate check does with `detail::jsonb->>'run_index'`.
+- PostgreSQL returns unquoted `studentID` as `studentid`. API helpers restore the field name.
+- Connections use UTC. The API sends `timestamptz` values as ISO timestamps with offsets.
+- `init_db` uses a transaction and advisory lock to convert legacy UTC text and integer flags to timestamps and booleans once.
+- `runs`, `episodes`, `detail` and `profile` hold JSON text. SQL casts to `jsonb` when it needs a field such as `run_index`.
 
 ## Why Postgres
 
-| Reason | What it buys |
-|---|---|
-| Many boards write at once | researchers add notes and picks at the same time, and Postgres handles that where SQLite's single writer lock would queue them |
-| Real tenancy | foreign keys and unique keys like `(workspace_id, studentID)` keep boards apart |
-| `LISTEN` and `NOTIFY` | the daemon listens for INVITE's fork of ATLAS's deletions in ZANY's store |
-| Still one command | it is one more container in the same compose stack |
+PostgreSQL accepts concurrent board writes. Foreign keys and the unique `(workspace_id, studentID)` pair separate rosters.
+The daemon also uses `LISTEN` on the study store to receive deletion notices from INVITE's fork of ATLAS.

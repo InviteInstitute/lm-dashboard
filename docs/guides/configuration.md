@@ -1,88 +1,83 @@
 ---
-description: Environment variables, daemon flags, access and the dead-man's switch.
+description: Configure the database, source credentials, browser checks, polling and goal evidence.
 ---
 
 # Configuration
 
-Settings live in two files, and git ignores both.
+Use `.env` for Compose settings and `.env.mirror` for the API and daemon.
+Git ignores both. Restart the affected process after a change.
+If Compose passes the setting into a container, recreate that container to load the new value.
 
-- `.env` is read by `docker compose` itself. It holds `POSTGRES_PASSWORD`, which compose uses for
-  the `db` service and to build `DATABASE_URL`.
-- `.env.mirror` holds the app's own secrets. The API and the daemon both load it.
+## Environment variables
 
-`app/config.py` reads every setting once, at import. Each one has a default that works locally, so a
-fresh clone runs without any of them except the database and the Reflecks login.
+Compose reads these settings from `.env`.
 
-## Environment Variables
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | Required | Password for PostgreSQL and the connection URL |
+| `DB_DATA` | `pgdata` volume | Database files. The INVITE server uses `/data/lm-dashboard/postgres`. |
 
-| Variable | Read by | Default | What it does |
-|---|---|---|---|
-| `POSTGRES_PASSWORD` | compose | none | the `db` service's password. Compose puts it into `DATABASE_URL` |
-| `DB_DATA` | compose | `pgdata`, a compose volume | where Postgres keeps its files. The INVITE server sets `/data/lm-dashboard/postgres`. Copy the data there with the database stopped before you set it, or Postgres starts empty |
-| `DATABASE_URL` | API and daemon | set by compose | the Postgres connection string. Set it yourself only when you run outside compose |
-| `PROD_USERNAME`, `PROD_PASSWORD` | daemon | none | the daemon's Reflecks login, which has nothing to do with the dashboard's own bot check |
-| `VEX_PROD_API_BASE` | daemon | `https://inviteinstitutehub.org` | the Reflecks server |
-| `TURNSTILE_SECRET` | API | none | the Cloudflare Turnstile secret key. It pairs with the public site key in `frontend/src/constants.js` |
-| `SESSION_SECRET` | API | an unsafe dev value | signs the Turnstile and ZANY unlock cookies. Set a long random value on any real server |
-| `CORS_ORIGINS` | API | `http://localhost:3000,http://localhost:5173` | the origins a browser may call from. Only development needs it, since a served dashboard has the same origin as the API |
-| `PIPELINE_INTERVAL` | daemon | `0.5` | seconds per tick while events are flowing |
-| `PIPELINE_IDLE_MAX` | daemon | `5.0` | the longest wait between polls when nothing is happening |
-| `PIPELINE_PAGE_LIMIT` | daemon | `500` | events per page from Reflecks |
-| `PIPELINE_REQUIRE_VIEWER` | daemon | `1` in `compose.yml`, `0` in development | arms the dead-man's switch (below) |
-| `ZANY_LOG_DSN` | API and daemon | none, so ZANY is off | the ZANY log store of INVITE's fork of ATLAS, read-only, like `postgresql://lmdash_reader:...@/zany?host=/var/run/postgresql`. The INVITE server keeps it in `/etc/lm-dashboard/zany.env`, which compose reads when it exists |
-| `ATLAS_URL` | API | `https://zany.inviteai.org` | INVITE's ATLAS, which checks the research login that unlocks ZANY |
-| `GOAL_RECOGNITION_ENABLED` | daemon and API | `1` | profiles each Castle Crashers run for goal evidence. `0` turns off the profiling, its storage and the sheet's Goal Evidence section |
-| `GOAL_TIMELINE_ENABLED` | daemon | `1` | also records each run's goal timeline, which is cheap |
-| `GOAL_BATTERY_ENABLED` | daemon | `1` | also runs the sensor test battery, 19 extra simulations for each program that reads a sensor. `0` sheds the heaviest goal work under load |
+Stop PostgreSQL before moving its data. An empty destination starts a new database.
 
-The goal flags are off for any of `0`, `false`, `no` or an empty value.
+Configure the services in `.env.mirror`. See the [quickstart](../quickstart.md) for a new clone.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Compose supplies it | PostgreSQL connection for both processes. Set it for runs outside Compose. |
+| `PROD_USERNAME`, `PROD_PASSWORD` | Required for Reflecks | Daemon login |
+| `VEX_PROD_API_BASE` | `https://inviteinstitutehub.org` | Reflecks API |
+| `TURNSTILE_SECRET` | Required for verification | Secret paired with `TURNSTILE_SITE_KEY` in `frontend/src/constants.js` |
+| `SESSION_SECRET` | Insecure development value | Use a long random value to sign both browser cookies. |
+| `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Comma-separated browser origins |
+| `ZANY_LOG_DSN` | Off | Read-only study log connection to INVITE's fork of ATLAS |
+| `ATLAS_URL` | `https://zany.inviteai.org` | Base URL for the access check in INVITE's ATLAS |
+
+On the INVITE server, Compose loads `ZANY_LOG_DSN` from `/etc/lm-dashboard/zany.env`.
+The connection uses the `lmdash_reader` role and the PostgreSQL socket in `/var/run/postgresql`.
+
+| Daemon variable | Default | Purpose |
+| --- | --- | --- |
+| `PIPELINE_INTERVAL` | `0.5` | Seconds per active poll |
+| `PIPELINE_IDLE_MAX` | `5.0` | Maximum interval in quiet periods |
+| `PIPELINE_PAGE_LIMIT` | `500` | Events per Reflecks page |
+| `PIPELINE_REQUIRE_VIEWER` | `1` in base Compose, `0` in development | Restrict polling to recently viewed boards |
+
+Compose sets the viewer flag directly. A standalone daemon requires a viewer only for values other than `0` or empty.
+
+Goal settings default to `1`. Use `0`, `false`, `no` or an empty value to turn one off.
+
+| Setting | What it enables |
+| --- | --- |
+| `GOAL_RECOGNITION_ENABLED` | Castle Crashers profiles, storage and the Goal Evidence section |
+| `GOAL_TIMELINE_ENABLED` | The progression of goals during each run |
+| `GOAL_BATTERY_ENABLED` | Nineteen extra simulations for eligible sensor programs. Disable this first under load. |
 
 ## Access
 
-The dashboard is public, and there is no login. Anyone who knows a student ID can track that
-student. The only gate is Cloudflare Turnstile, which keeps bots off the API. A browser solves the
-widget once, and a signed `ts_verified` cookie remembers it for 12 hours (`app/turnstile.py`).
-Losing the cookie only means solving the widget again.
+Cloudflare Turnstile checks the browser. Anyone who passes the check can track a Reflecks ID they know.
+The `ts_verified` cookie lasts 12 hours. ZANY also requires [cross-study access](../concepts/sources.md#the-research-login).
 
-Each browser keeps its board ID in local storage and sends it as the `X-Board-Id` header. A request
-without one acts on a shared default board.
+The browser stores the board ID locally. It sends `X-Board-Id` on requests and `?board_id=` on the live stream.
+Omitting the ID selects a shared default board. A board ID provides no proof of identity.
 
-ZANY's logs need the research login on top of that. See [Sources](../concepts/sources.md#the-research-login).
+## Running the daemon by hand
 
-## Running The Daemon By Hand
-
-The daemon reads its settings from the `PIPELINE_*` variables above, so set them for one run like
-this.
+Set `DATABASE_URL` and source credentials first. Run only one daemon per database.
+Each start opens a new session.
 
 ```bash
 PIPELINE_INTERVAL=1 PIPELINE_IDLE_MAX=8 python -m app.pipeline
 ```
 
-## Polling And Idle Backoff
+## Polling and idle backoff
 
-While students are active, the daemon polls every `PIPELINE_INTERVAL` seconds. When nothing is
-happening, it doubles the wait each tick up to `PIPELINE_IDLE_MAX`, so 0.5, 1, 2, 4 and then 5
-seconds. The first sign of activity brings it straight back to 0.5.
+With the defaults, the interval grows from 0.5 seconds to 1, 2, 4 and then 5 seconds.
+Activity returns it to 0.5 seconds. Students on multiple active boards share one import.
 
-!!! tip
-    Poll load follows how much is happening, not the size of the roster. A student on several
-    boards is still polled once, since the daemon reads the union of all rosters into one shared
-    copy.
+## The dead-man's switch
 
-## The Dead-Man's Switch
+When `PIPELINE_REQUIRE_VIEWER=1`, the daemon needs polling enabled and a viewer seen within 90 seconds.
+The API updates `viewer_last_seen` on each grid request, when the stream opens and about every ten seconds while connected.
 
-The dead-man's switch stops polling production for a board that nobody is watching. With
-`PIPELINE_REQUIRE_VIEWER=1`, the default in `compose.yml`, the daemon only
-polls a board's students while that board's dashboard is open.
-
-It works from a heartbeat. The API stamps the board's `viewer_last_seen` when a dashboard opens
-the live stream, every 10 seconds while it stays open, and on every fetch of the card grid. The
-dashboard closes the stream when its tab is hidden. Each tick, the daemon polls only for students
-on boards that are live, meaning polling is on and the stamp is less than `VIEWER_PRESENT_SECONDS`
-(90 seconds, in `app/constants.py`) old.
-
-So a served deployment stops calling production for any board whose dashboard is closed.
-Development turns the switch off, so a local board is polled as soon as it has students.
-
-The switch and the **Pause polling** button are separate. The daemon polls a board only when its
-polling is on and someone is watching it.
+Hiding the tab closes the stream. After the timeout, other active boards can still request events for shared students.
+[Pause polling](using-the-dashboard.md#pause-polling) stops requests from this board even while it remains open.

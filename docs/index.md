@@ -1,61 +1,50 @@
 ---
-description: A live board that shows which students in a VEX coding class need help right now.
+description: Track coding runs, inspect alerts and record interview notes for a VEXcode VR class or an authorized ZANY study.
 ---
 
 # Learner Modeling Dashboard
 
-The Learner Modeling Dashboard is a live board for a room of students who code in VEXcode VR. It
-shows a researcher who is stuck, who is idle and who is trying big changes, while it happens, and
-it keeps a record of the session for later research.
+Use the Dashboard to see who is rerunning code, trying changes or taking a break.
+Select a student to inspect their program and runs before deciding whether to offer help.
+
+![Eight test students on the board with five alerts in Needs Intervention](images/board.png)
+
+## How it works
+
+Each browser has its own board, roster, notes and interview picks.
+Boards that track the same student share one copy of the program events.
 
 ```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 90, "rankSpacing": 110}, "themeVariables": {"fontSize": "22px"}}}%%
-flowchart LR
-    students["Students coding<br/>in VEXcode VR"] --> prod[("Reflecks<br/>production server")]
-    prod -. "polls, read-only" .-> daemon["Daemon<br/>mirror and analyze"]
-    daemon --> pg[("Postgres<br/>mirror")]
-    pg --> api["Read API"]
-    api --> dash["Researcher<br/>dashboards"]
+flowchart TB
+    accTitle: From program logs to the board
+    accDescr: The Dashboard reads Reflecks and ZANY program events, analyzes them in a background process and serves the results through its API.
+    vex[("Reflecks")] --> worker["Copy and analyze"]
+    zany[("ZANY study")] --> worker
+    worker --> db[("Dashboard database")]
+    db --> api["Live API"]
+    api --> board["Research board"]
 ```
 
-## How It Works
+The default [source](concepts/sources.md) is Reflecks for VEXcode VR.
+ZANY study logs come from INVITE's fork of ATLAS. The [cross-study login](concepts/sources.md#the-research-login)
+currently requires the built-in Administrator. The Dashboard reads program events only. It has no Notebook reader.
 
-Students code in VEXcode VR, and their logs go to the Reflecks production server. A daemon asks
-that server for new events every half second or so and copies them into a local Postgres
-database. For each student it tracks, the daemon works out three things.
+## The five triggers
 
-- How many blocks changed between one run of the code and the next, as a plain tree edit distance.
-- The episodes of the session, which are stretches of coding, running and resetting with the pauses
-  between them.
-- Five alerts, called triggers, that fire on simple rules over those numbers.
+A trigger flags a pattern. Review the student's work to understand it.
+The engine compares consecutive programs on the same playground.
 
-A small API serves the results to a React dashboard over a live stream, so a change shows up on
-screen about a quarter of a second after the daemon writes it. Nothing ever goes back to
-production. The dashboard only reads.
+| Trigger | When it appears |
+| --- | --- |
+| Wheel-spinning | Six unchanged reruns |
+| Resilience | An edit after at least four unchanged reruns |
+| Inactive | Four minutes without an event |
+| Explorer | An edit distance of 13 or more in one comparison |
+| Step-by-Step | Six successive edits by default, five on Coral Reef Cleanup or three on Rover Rescue |
 
-There is no login. Each browser gets its own board, with its own roster, notes, interview picks
-and settings. A Cloudflare Turnstile check keeps bots off the API. All the boards share one copy of
-each student's data, so a student that two researchers watch is still pulled from production only
-once.
+[Read the run track](guides/using-the-dashboard.md#reading-the-run-track) to see what counts as an edit.
 
-A board can also listen to a ZANY study instead of Reflecks. ZANY's logs come from INVITE's fork of
-ATLAS, and the research login unlocks them.
-
-## The Five Triggers
-
-| Trigger | Fires when |
-|---|---|
-| Wheel-spinning | a student re-runs the same code six times in a row |
-| Resilience | a student makes a real edit after four or more identical re-runs |
-| Inactive | a student sends no events for four minutes |
-| Explorer | one run changes 13 or more blocks |
-| Step-by-Step | a student makes a steady run of small edits (six on most playgrounds) |
-
-They are five fixed rules over what a student did. The researcher decides what an alert means.
-
-![The board with eight test students: cards with their run and episode tracks, and five alerts in the Needs Intervention column](images/board.png)
-
-## Where To Go Next
+## Where to go next
 
 <div class="grid cards" markdown>
 
@@ -63,24 +52,24 @@ They are five fixed rules over what a student did. The researcher decides what a
 
     ---
 
-    Get the whole stack running on your machine with one command.
+    Run a local board and track a test student.
 
--   :material-monitor:{ .lg .middle } **[Using The Dashboard](guides/using-the-dashboard.md)**
+-   :material-monitor:{ .lg .middle } **[Using the Dashboard](guides/using-the-dashboard.md)**
 
     ---
 
-    Cards, the alert column, the student sheet, export and reset.
+    Read student cards, manage alerts and export notes.
 
 -   :material-sitemap:{ .lg .middle } **[Architecture](concepts/architecture.md)**
 
     ---
 
-    How the daemon, the API and Postgres fit together, and why.
+    Follow an event from the source to the board.
 
--   :material-code-tags:{ .lg .middle } **[API Reference](reference/api.md)**
+-   :material-code-tags:{ .lg .middle } **[API reference](reference/api.md)**
 
     ---
 
-    Every endpoint, with its request and response.
+    Look up routes, fields and examples.
 
 </div>

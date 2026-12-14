@@ -1,122 +1,65 @@
 ---
-description: Every endpoint the API serves, with its request and response.
+description: Look up Dashboard requests, response fields, browser and board access, alerts, notes, exports and resets.
 ---
 
-# API Reference
+# API reference
 
-The API runs at `http://localhost:8000` and serves the built dashboard at `/`. It returns what the
-daemon worked out and makes only small writes for the caller's board. Every route is in
-`app/main.py`.
+FastAPI serves the built app at `/` and the routes below from `app/main.py`.
+The local API address is `http://localhost:8000`. Examples use test data.
 
-## Before Any Call
+## Before any call
 
-Every `/api/` route needs the signed `ts_verified` cookie that a browser gets by passing Cloudflare
-Turnstile (see [`POST /api/turnstile/verify/`](#post-apiturnstileverify)). Without it, a route
-answers `403 {"error": "turnstile_required"}`, and the dashboard shows the check when it sees that.
-`/healthz`, the static app and the verify route are open.
+Complete [Turnstile verification](#post-apiturnstileverify) in the browser.
+Except for verification, `/api/` routes require the signed `ts_verified` cookie.
+Without it the API returns `403 {"error":"turnstile_required"}`. The static app and `/healthz` are public.
 
-Each request also names the browser's board, in the `X-Board-Id` header or, for the stream, a
-`?board_id=` query parameter. The answer is scoped to that board's roster, notes, picks and
-settings. A request without a board ID acts on one shared default board.
+Send `X-Board-Id` on board requests. For `EventSource`, use `?board_id=`.
+Omitting both selects a shared default board. The grid and feed filter by the selected source.
+[Export](#post-apiexport) and [reset](#post-apireset) cover the whole board.
 
-A board set to a ZANY study answers `403 {"detail": "zany_locked"}` on every route except
-`/api/source/` and `/api/zany/*` until its browser unlocks ZANY.
+A ZANY study also requires [cross-study access](../concepts/sources.md#the-research-login).
+Locked data requests return `403 {"detail":"zany_locked"}`. You can still check access or change sources.
+Study lookups return `503` if the log store is unavailable.
 
-Every board-scoped read shows only the board's source, only activity since its last reset, and
-only the trigger types it shows.
+Send JSON request bodies. FastAPI returns `422` for missing required model fields or invalid types.
+Routes that check blank strings separately return `400`.
 
-## All Endpoints
+## All endpoints
 
-| Method | Path | What it does |
-|--------|------|---------|
-| `GET`  | `/healthz` | health check, outside the Turnstile gate |
-| `POST` | `/api/turnstile/verify/` | pass the Turnstile check and get the cookie |
-| `GET`  | `/api/source/` | which logs this board listens to |
-| `POST` | `/api/source/` | point this board at Reflecks or one ZANY study |
-| `GET`  | `/api/zany/` | whether ZANY is connected and unlocked here, and its studies |
-| `POST` | `/api/zany/unlock/` | unlock ZANY in this browser with the research login |
-| `GET`  | `/api/zany/participants/` | the participant IDs with records in one study |
-| `GET`  | `/api/stream/` | the live stream that says which channels changed |
-| `GET`  | `/api/student_states/` | the state of every student on the board |
-| `GET`  | `/api/student_states/{student_id}/` | one student's full payload, with the program and goal evidence |
-| `GET`  | `/api/tracked/` | the board's roster |
-| `POST` | `/api/tracked/` | track or untrack a student |
-| `GET`  | `/api/triggers/` | the alert feed |
-| `POST` | `/api/triggers/ack/` | dismiss an alert, or all of a student's |
-| `GET`  | `/api/triggers/history/` | one student's alert history |
-| `GET`  | `/api/triggers/config/` | which trigger types this board shows |
-| `POST` | `/api/triggers/config/` | show or hide a trigger type on this board |
-| `GET`  | `/api/switches/` | identity switches for the board's students |
-| `POST` | `/api/switches/ack/` | dismiss an identity switch |
-| `POST` | `/api/presence/` | set whether a student is in the room |
-| `POST` | `/api/picked/` | set whether a student was picked for an interview |
-| `GET`  | `/api/notes/` | a student's notes |
-| `POST` | `/api/notes/` | add a note |
-| `GET`  | `/api/outbox/` | the inputs that failed to save |
-| `POST` | `/api/outbox/` | park an input that failed to save |
-| `POST` | `/api/export/` | download a zip of CSV files of this board's data |
-| `POST` | `/api/reset/` | start this board fresh |
-| `GET`  | `/api/polling/` | whether the daemon polls production for this board |
-| `POST` | `/api/polling/` | pause or resume that polling |
-
-!!! tip "Responses are gzipped"
-    Any response over about 1 KB is gzipped when the client accepts it. The stream is the one
-    exception, so events are never held back.
-
----
+| Task | Routes |
+| --- | --- |
+| Check the service | [Health](#get-healthz), [verify browser](#post-apiturnstileverify) |
+| Choose data | [Read](#get-apisource) or [set](#post-apisource) the source, [list studies](#get-apizany), [unlock](#post-apizanyunlock), [list participants](#get-apizanyparticipants) |
+| Watch the board | [Stream](#get-apistream), [cards](#get-apistudent_states), [student detail](#get-apistudent_statesstudent_id) |
+| Track students | [Roster](#get-apitracked), [add or remove](#post-apitracked), [presence](#post-apipresence), [interview picks](#post-apipicked) |
+| Review alerts | [Feed](#get-apitriggers), [dismiss](#post-apitriggersack), [history](#get-apitriggershistory), [read](#get-apitriggersconfig) or [change](#post-apitriggersconfig) filters |
+| Check identity changes | [List](#get-apiswitches) or [acknowledge](#post-apiswitchesack) switches |
+| Record observations | [Read](#get-apinotes) or [add](#post-apinotes) notes, [store](#post-apioutbox) or [inspect](#get-apioutbox) failed writes |
+| Manage the board | [Export](#post-apiexport), [reset](#post-apireset), [read](#get-apipolling) or [change](#post-apipolling) polling |
 
 ## GET /healthz
 
-A health check. It lives at `/healthz` and not `/` because the dashboard is served from `/`.
-
-```json title="Response"
-{ "service": "lm-dashboard", "ok": true }
-```
-
----
+Returns `{"service":"lm-dashboard","ok":true}`. This checks the API process only.
 
 ## POST /api/turnstile/verify/
 
-Checks a Turnstile widget token with Cloudflare. On success it sets `ts_verified`, a signed,
-HTTP-only cookie that lasts 12 hours.
-
-```json title="Request"
-{ "token": "<the widget's response token>" }
-```
-
-Returns `{ "ok": true }`, or `403` when Cloudflare rejects the token.
-
----
+Send `{"token":"<widget response>"}`. Success returns `{"ok":true}` and sets the secure, HTTP-only `ts_verified` cookie for 12 hours.
+Cloudflare rejection returns `403`.
 
 ## GET /api/source/
 
-Which logs this board listens to. That is `"reflecks"` (VEXcode VR), or one ZANY study as
-`"zany:<study>"`.
-
-```json title="Response"
-{ "source": "reflecks" }
-```
-
----
+Returns `{"source":"reflecks"}` or a study key such as `{"source":"zany:STUDY-0001"}`.
 
 ## POST /api/source/
 
-Points this board at Reflecks or at one ZANY study. Each source keeps its own roster.
-
-```json title="Request"
-{ "source": "zany:STUDY-0001" }
-```
-
-Returns `{ "source": "zany:STUDY-0001" }`. It answers `400` for an unknown source or a study with
-no records, `403 zany_locked` when this browser hasn't unlocked ZANY, and `503` when ZANY's store
-doesn't answer.
-
----
+Send `{"source":"zany:STUDY-0001"}` or `{"source":"reflecks"}`.
+The response echoes the saved source. Switching preserves each source's roster.
+Unknown sources and studies without records return `400`. A locked study returns `403`.
 
 ## GET /api/zany/
 
-Whether this server can read ZANY's logs (`enabled`, set by `ZANY_LOG_DSN`), whether this browser
-unlocked them, and once it has, the studies with records, newest activity first.
+`enabled` reports whether `ZANY_LOG_DSN` is set. An unlocked browser sees studies with records, newest activity first.
+`code` comes from the logged class code. A locked browser gets an empty `studies` list.
 
 ```json title="Response"
 {
@@ -128,42 +71,29 @@ unlocked them, and once it has, the studies with records, newest activity first.
 }
 ```
 
-`code` is the class code students type in ZANY. It answers `503` when the store doesn't answer.
-
----
-
 ## POST /api/zany/unlock/
 
-Unlocks ZANY's logs in this browser with the research login, which INVITE's fork of ATLAS checks. On
-success it sets a signed, HTTP-only `zany_unlocked` cookie that lasts 12 hours.
+Send `{"email":"<account>","password":"<password>"}` over HTTPS.
+INVITE's fork of ATLAS checks the account. Only the built-in Administrator currently qualifies for access across studies.
+Use [study Results](https://docs.inviteai.org/atlas/guides/running-a-study/) for class or study access.
 
-```json title="Request"
-{ "email": "researcher@example.edu", "password": "..." }
-```
+Success sets `unlocked` to `true` and returns `studies`. It sets the secure, HTTP-only `zany_unlocked` cookie for 12 hours.
 
-Returns `{ "unlocked": true, "studies": [...] }`. It answers `401` with the reason for a wrong
-login, `404` when ZANY isn't connected here, and `429` after five wrong tries from one address in
-ten minutes.
-
----
+| Status | Meaning |
+| --- | --- |
+| `401` | Login or permission check failed |
+| `404` | No ZANY connection configured |
+| `429` | Five failed attempts from this address in ten minutes |
 
 ## GET /api/zany/participants/
 
-Takes `?study=STUDY-0001` and returns the participant IDs with records in that study, sorted, for
-**Track everyone in**. The browser must be unlocked.
-
-```json title="Response"
-{ "participants": ["R01", "R02", "R03"] }
-```
-
----
+Pass `?study=STUDY-0001` from an unlocked browser.
+**Track everyone in** uses the sorted IDs with records, for example `{"participants":["R01","R02","R03"]}`.
 
 ## GET /api/stream/
 
-The live stream the dashboard runs on, as Server-Sent Events. On connect the server sends `hello`,
-and the client fetches everything once. After that the server checks the change counters four
-times a second and sends `changed` with the channels that moved. Every 10 seconds it sends a
-keepalive comment.
+Send the board ID in `?board_id=`. After `hello`, fetch all [four channels](../concepts/read-path.md#the-live-stream).
+The server checks for changes every 250 milliseconds. Refresh only the channels in `changed`.
 
 ```text title="Response (text/event-stream)"
 event: hello
@@ -175,81 +105,74 @@ data: {"channels": ["triggers", "states"]}
 : keepalive
 ```
 
-The channels are `states`, `triggers`, `switches` and `roster`. They match
-`/api/student_states/`, `/api/triggers/`, `/api/switches/` and `/api/tracked/`.
-
-| Parameter | Type | What it does |
-|---|---|---|
-| `board_id` | string | the board, since `EventSource` can't send headers |
-
-!!! note "The stream is the viewer heartbeat"
-    While a dashboard holds the stream, the server stamps the board's `viewer_last_seen` on
-    connect and every 10 seconds. The daemon's dead-man's switch reads that stamp. See
-    [Configuration](../guides/configuration.md#the-dead-mans-switch).
-
----
+The server records [viewer presence](../guides/configuration.md#the-dead-mans-switch) on connection and about every ten seconds.
+Responses of 1,000 bytes or more can use gzip. The stream stays uncompressed.
 
 ## GET /api/student_states/
 
-The dashboard's main read. It returns the state of every student on the board, newest activity
-first.
-
-| Parameter | Type | What it does |
-|---|---|---|
-| `classCode` | string | only students with this class code |
+Returns current-source student states by most recent activity. Use `?classCode=DEMO` to narrow the list.
+Each request updates `viewer_last_seen`.
 
 ```json title="Response"
 {
   "students": [
     {
-      "studentID": "cobra3",
-      "display": "Cobra3",
-      "classCode": "FPFVDH",
-      "run_count": 3,
-      "event_count": 240,
-      "last_seen": "2026-06-14T10:31:00+00:00",
+      "studentID": "demo3",
+      "display": "Demo3",
+      "classCode": "DEMO",
+      "run_count": 1,
+      "event_count": 1,
+      "last_seen": "2026-06-14T10:20:00+00:00",
       "runs": {
         "runs": [
-          { "index": 0, "edit_distance": null, "ts": 1781432400.0, "playground": "CastleCrasherPlus" },
-          { "index": 1, "edit_distance": 0, "ts": 1781432520.0, "playground": "CastleCrasherPlus" },
-          { "index": 2, "edit_distance": 7, "ts": 1781432700.0, "playground": "CastleCrasherPlus" }
+          { "index": 0, "edit_distance": null, "ts": 1781432400.0, "playground": "CastleCrasherPlus" }
         ],
-        "run_count": 3
+        "run_count": 1
       },
-      "episodes": { "episodes": [], "pauses": [], "event_count": 240, "episode_count": 0, "pause_count": 0 },
-      "updated_at": "2026-06-14T10:31:01+00:00"
+      "episodes": {
+        "episodes": [
+          {
+            "episode_type": "RUN",
+            "boundary": "soft",
+            "start_idx": 0,
+            "end_idx": 1,
+            "event_count": 1,
+            "start_ts": 1781432400.0,
+            "end_ts": 1781432400.0,
+            "soft_indices": []
+          }
+        ],
+        "pauses": [],
+        "event_count": 1,
+        "episode_count": 1,
+        "pause_count": 0
+      },
+      "updated_at": "2026-06-14T10:20:01+00:00"
     }
   ],
   "student_count": 1
 }
 ```
 
-Each run's `edit_distance` is the APTED tree edit distance from the run before it, and `null` for
-the first run on a playground. Run times are epoch seconds. There is no status field, because the
-dashboard works out the headline from the alert feed. This is the light shape, without the program,
-which comes from the single-student endpoint.
-
-!!! note "Viewer heartbeat"
-    Each call here also stamps the board's `viewer_last_seen`, as an open stream does.
-
----
+Run timestamps use epoch seconds. [Edit distance](../concepts/write-path.md#measuring-each-run) is `null` when no comparison was possible.
+The browser derives status from alerts. The grid omits the program and goal profiles.
 
 ## GET /api/student_states/{student_id}/
 
-One student's full payload, which the student sheet fetches when it opens. It has the fields of a
-row above plus the program in `block`.
+Use the full `studentID` from the roster. A student outside the roster or without a state returns `404`.
+The detail response adds these fields to a card.
 
-```json title="Response (extra fields)"
+```json title="Example detail fields (abridged)"
 {
   "block": {
     "llm_prompt": "...",
-    "timestamp": "2026-06-14T10:31:00+00:00",
+    "timestamp": "2026-06-14T10:20:00+00:00",
     "readable": "when started\ndrive for forward, mm, amount 200\nturn for right, amount 90"
   },
   "goal_recognition_enabled": true,
   "goal_runs": [
     {
-      "index": 4,
+      "index": 0,
       "goals": [{ "goal": "engage_plow", "indicators": [{ "name": "plow_approach_intent", "rung": "near", "flags": ["sim_unverified"] }] }],
       "timeline": { "events": [], "post_exit_events": [] },
       "battery": { "eligible": true, "qualifying_blocks": [], "scenarios": [] },
@@ -261,31 +184,21 @@ row above plus the program in `block`.
 }
 ```
 
-`readable` is the student's latest blocks as a program listing, with block names from the official
-VEX mapping and every value spelled out, including how far the robot drives and how much it turns.
-Nested conditions print inline, like `if (not ((object distance < 200) and eye near object))`. A
-snapshot that is missing or can't be parsed gives `""`.
-
-`goal_runs` has one entry per profiled Castle Crashers run since the board's reset. Each lists every
-goal's indicators with the rung reached and their uncertainty flags, the rung-change `timeline`,
-the sensor test `battery`, the claim per goal (`rollup`), the provisional execution `rubric`, and
-facts about the run (`summary`), such as whether the robot left the island. It is `[]` when goal
-recognition is off (`GOAL_RECOGNITION_ENABLED=0`) or shaping fails.
-
-It answers `404` when the student isn't on the board or has no state yet.
-
----
+`block.readable` includes names, numeric values and nested conditions. Missing or unreadable programs yield `""`.
+`goal_runs` lists profiled Castle Crashers runs for the current session since reset, oldest first.
+Join by `index`. Check uncertainty flags and the provisional rubric before interpreting results.
+The list can be empty if no profiles exist or processing fails. Optional timelines and sensor tests can be `null`.
 
 ## GET /api/tracked/
 
-The board's roster for its current source.
+Returns the selected source's roster. `has_data` means a state row exists.
 
 ```json title="Response"
 {
   "tracked": [
     {
-      "studentID": "cobra3",
-      "display": "Cobra3",
+      "studentID": "demo3",
+      "display": "Demo3",
       "backfilled": true,
       "has_data": true,
       "present": true,
@@ -298,93 +211,63 @@ The board's roster for its current source.
 }
 ```
 
----
-
 ## POST /api/tracked/
 
-Tracks or untracks a student on this board. Tracking starts a one-time backfill in the daemon. On
-a ZANY board, an ID is a participant ID in the board's study.
+Send `{"studentID":"demo3"}` to add a student and request [backfill](../concepts/write-path.md#rosters-and-backfill).
+On a ZANY board, the API adds the study prefix to a bare participant ID.
+To remove a student, send the full roster key with `"remove":true`.
 
-```json title="Track a student"
-{ "studentID": "cobra3" }
-```
-
-```json title="Untrack a student"
-{ "studentID": "cobra3", "remove": true }
-```
-
-Returns `{ "added": "cobra3" }` or `{ "removed": "cobra3" }`. Untracking deletes the student's
-shared data only when no other board tracks them. A missing `studentID` answers `400`.
-
----
+Responses include `{"added":"demo3"}` or `{"removed":"demo3"}`. A blank or missing ID returns `400`.
+Removing the last roster entry for a student deletes that student's shared events and results.
 
 ## GET /api/triggers/
 
-The alert feed. It has open alerts and those resolved in the last 7 minutes, newest first, that
-this board hasn't dismissed, of the types it shows.
+Returns up to 100 open or recently resolved alerts, newest first. The window for resolved alerts is seven minutes.
+The feed omits dismissed and hidden types. An open inactivity alert can survive a board reset.
 
 ```json title="Response"
 {
   "triggers": [
     {
       "id": 42,
-      "studentID": "cobra3",
+      "studentID": "demo3",
       "trigger_type": "wheel_spin",
       "label": "Wheel-spinning",
       "value": "6 identical reruns",
       "started_at": "2026-06-14T10:25:00+00:00",
-      "resolved_at": null,
-      "active": true,
+      "resolved_at": "2026-06-14T10:25:00+00:00",
+      "active": false,
       "age_seconds": 360.0,
       "prev": { "trigger_type": "explorer", "label": "Explorer", "at": "2026-06-14T10:12:00+00:00" }
     }
   ],
-  "active_count": 1,
-  "counts": { "wheel_spin": 1 }
+  "active_count": 0,
+  "counts": {}
 }
 ```
 
-`prev` is the student's alert before this one, so the feed can show it. It is `null` for a
-student's first alert. `counts` counts the open alerts by type.
+`prev` names a previous alert when available. `counts` and `active_count` include only open alerts.
+Run alerts resolve immediately. Only `inactive` stays open.
 
-| `trigger_type` | Label | Fires when | Example `value` |
-|---|---|---|---|
-| `wheel_spin` | Wheel-spinning | 6 runs in a row with `edit_distance == 0` | `6 identical reruns` |
-| `resilience` | Resilience | an edit after 4 or more zeros | `recovered after 5 reruns` |
-| `inactive` | Inactive | idle for 240 seconds | `idle 7m` |
-| `explorer` | Explorer | a run with `edit_distance >= 13` | `changed 21` |
-| `iterative` | Step-by-Step | the playground's count of runs with `edit_distance >= 1` (6 by default) | `6 steady edits` |
+| `trigger_type` | Example `value` |
+| --- | --- |
+| `wheel_spin` | `6 identical reruns` |
+| `resilience` | `recovered after 5 reruns` |
+| `inactive` | `idle 7m` |
+| `explorer` | `changed 21` |
+| `iterative` | `6 steady edits` |
 
-The first four are momentary, with one row per run that fires them. `inactive` is sustained. It
-stays open while the student is idle and opens again after 10 minutes if it was dismissed and the
-student is still idle.
-
----
+See [trigger rules](../concepts/write-path.md#triggers) for playground thresholds and repeat alerts.
 
 ## POST /api/triggers/ack/
 
-Dismisses one alert by `id`, or every alert of one student, for this board.
-
-```json title="By id"
-{ "id": 42 }
-```
-
-```json title="By student"
-{ "studentID": "cobra3" }
-```
-
-Returns `{ "acknowledged": n }`. Sending neither answers `400`.
-
----
+Send `{"id":42}` for one alert or `{"studentID":"demo3"}` for all of a student's alerts on this board.
+`id` takes precedence. Omitting both returns `400`. The response gives the count, for example `{"acknowledged":1}`.
 
 ## GET /api/triggers/history/
 
-One student's alert history since the board's reset, newest first, whether open, resolved or
-dismissed. The student sheet shows it.
-
-| Parameter | Type | What it does |
-|---|---|---|
-| `studentID` | string | required, and case doesn't matter |
+Pass `?studentID=demo3`. The lookup ignores case and returns up to 100 alerts since reset, newest first.
+`status` is `active`, `resolved` or `dismissed` for this board.
 
 ```json title="Response"
 {
@@ -398,15 +281,9 @@ dismissed. The student sheet shows it.
 }
 ```
 
-`status` is `active` (still open), `resolved` (closed by new activity, or a momentary alert) or
-`dismissed`.
-
----
-
 ## GET /api/triggers/config/
 
-Which trigger types this board shows, all of them by default. The dashboard keeps their names
-itself, in `frontend/src/constants.js`.
+Returns the board's visibility settings. All five start enabled.
 
 ```json title="Response"
 {
@@ -414,154 +291,103 @@ itself, in `frontend/src/constants.js`.
 }
 ```
 
----
-
 ## POST /api/triggers/config/
 
-Shows or hides one trigger type on this board. The daemon keeps firing every type, because alerts
-are shared by all boards, so this only filters this board's [feed](#get-apitriggers). Showing a
-type again brings back its alerts that are still current.
-
-```json title="Request"
-{ "trigger_type": "inactive", "enabled": false }
-```
-
-Returns the full `enabled` map. An unknown `trigger_type` answers `400`.
-
----
+Send `{"trigger_type":"inactive","enabled":false}` to hide a type on this board.
+Detection continues. Showing it again can restore current alerts.
+The response contains the full `enabled` map. Unknown types return `400`.
 
 ## GET /api/switches/
 
-Identity switches for the board's students, newest first, up to 100. A switch is an ID that arrives
-in a different casing (`cobra3` to `Cobra3`) or under a new class code.
+Returns up to 100 identity changes since reset, newest first. `kind` is `casing` or `class`.
 
 ```json title="Response"
 {
   "switches": [
-    { "id": 5, "studentID": "cobra3", "kind": "class",
-      "from": "FPFVDH", "to": "AFURRR",
+    { "id": 5, "studentID": "demo3", "kind": "class",
+      "from": "DEMO", "to": "TEST",
       "ts": "2026-06-14T10:31:00+00:00", "acknowledged": false }
   ],
   "unacked": 1
 }
 ```
 
-`kind` is `casing` or `class`.
-
----
-
 ## POST /api/switches/ack/
 
-Dismisses one identity switch so it no longer shows as new. The dismissal is shared by every board.
-
-```json title="Request"
-{ "id": 5 }
-```
-
-Returns `{ "acknowledged": 1 }`.
-
----
+Send `{"id":5}` to acknowledge a switch **across boards**.
+The response reports the affected row count, for example `{"acknowledged":1}`.
 
 ## POST /api/presence/
 
-Sets whether a tracked student is in the room, on this board.
-
-```json title="Request"
-{ "studentID": "cobra3", "present": false }
-```
-
-Returns `{ "studentID": "cobra3", "present": false }`. A missing `studentID` answers `400`.
-
----
+Send `{"studentID":"demo3","present":false}` to mark a tracked student absent on this board.
+The response echoes both fields. A blank ID returns `400`.
 
 ## POST /api/picked/
 
-Sets whether a tracked student was picked for an interview this session, on this board. It sets
-`picked_at` on the roster row and adds a row to `pick_event`, which records where the pick came
-from.
+Set the interview flag for a tracked student. `source` defaults to `roster`.
+For an alert, use `intervention` with its ID and type.
 
 ```json title="Request"
-{ "studentID": "cobra3", "picked": true, "source": "intervention", "trigger_id": 42, "trigger_type": "wheel_spin" }
+{ "studentID": "demo3", "picked": true, "source": "intervention", "trigger_id": 42, "trigger_type": "wheel_spin" }
 ```
 
-`source` is `roster` (the default, from a card) or `intervention` (from an alert, with the alert's
-`trigger_id` and `trigger_type`). Returns `{ "studentID": "cobra3", "picked": true }`. A missing
-`studentID` answers `400`.
-
----
+The response includes `studentID` and `picked`. The API updates `picked_at` and records a `pick_event`.
+A blank ID returns `400`.
 
 ## GET /api/notes/
 
-This board's notes for one student, oldest first.
-
-| Parameter | Type | What it does |
-|---|---|---|
-| `studentID` | string | required |
+Pass `?studentID=demo3` for this board's notes, oldest first. A missing or blank ID returns `400`.
 
 ```json title="Response"
 {
   "notes": [
-    { "id": 1, "studentID": "cobra3", "ts": "2026-06-14T10:31:00+00:00", "text": "talked through the loop",
+    { "id": 1, "studentID": "demo3", "ts": "2026-06-14T10:31:00+00:00", "text": "talked through the loop",
       "trigger_id": null, "trigger_type": null, "created_at": "2026-06-14T10:31:00+00:00" }
   ],
   "count": 1
 }
 ```
 
-A missing `studentID` answers `400`.
-
----
-
 ## POST /api/notes/
 
-Adds a note for a student on this board. Send `trigger_id` and `trigger_type` to tie it to the
-alert it was written from, or leave both out.
+Send the ID and note text. The two trigger fields are optional.
 
 ```json title="Request"
-{ "studentID": "cobra3", "text": "talked through the loop", "trigger_id": 42, "trigger_type": "wheel_spin" }
+{ "studentID": "demo3", "text": "talked through the loop", "trigger_id": 42, "trigger_type": "wheel_spin" }
 ```
 
-Returns the new note. A missing `studentID` or empty `text` answers `400`.
-
----
+The response contains the new note. Blank IDs or text return `400`.
 
 ## POST /api/outbox/
 
-Parks an input whose write failed every retry. The dashboard calls this itself as the last step of
-[saving a researcher's input](../concepts/read-path.md#saving-a-researchers-input). The payload is
-stored as sent, so the input can be replayed by hand.
+Record a [failed write](../concepts/read-path.md#saving-a-researchers-input) for inspection.
+The response `{"stored":true}` confirms storage only. The requested action still needs review.
 
 ```json title="Request"
-{ "op": "note on cobra3", "payload": { "studentID": "cobra3", "text": "..." }, "error": "Network Error" }
+{ "op": "note on demo3", "payload": { "studentID": "demo3", "text": "..." }, "error": "Network Error" }
 ```
-
-Returns `{ "stored": true }`.
-
----
 
 ## GET /api/outbox/
 
-This board's parked inputs, newest first, up to 200. Reset leaves the outbox alone, and the export
-includes it.
+Returns up to 200 failed writes for this board, newest first. The response stores `payload` as JSON text or `null`.
+Reset keeps these entries. Export includes them.
 
 ```json title="Response"
 {
   "outbox": [
-    { "id": 1, "op": "note on cobra3",
-      "payload": "{\"studentID\": \"cobra3\", \"text\": \"...\"}",
+    { "id": 1, "op": "note on demo3",
+      "payload": "{\"studentID\": \"demo3\", \"text\": \"...\"}",
       "error": "Network Error", "created_at": "2026-06-14T10:31:00+00:00" }
   ],
   "count": 1
 }
 ```
 
----
-
 ## POST /api/export/
 
-Downloads a zip with one CSV per table. It has this board's roster, notes, picks and dismissals,
-and the events, state, alerts, goal evidence and switches of the students it tracks. The zip is
-built in memory, and nothing is written.
+Downloads a ZIP of ten CSV files for **all sources on this board**.
+It includes roster, notes, picks, trigger dismissals, outbox, states, alerts, switches, goal profiles and program events.
+It can include activity from before reset. It contains no Engineering Notebook export.
 
 ```http title="Response"
 200 OK
@@ -571,19 +397,11 @@ Content-Disposition: attachment; filename="lm-dashboard_export_2026-06-14_103100
 <zip: tracked_student.csv, note.csv, pick_event.csv, student_state.csv, vex_log.csv, ...>
 ```
 
----
-
 ## POST /api/reset/
 
-Starts this board fresh. It clears the board's notes, picks and pick history, and its dismissals,
-and from then on every read shows only activity after the reset. The roster and presence stay, and
-the shared student data stays, since other boards use it.
-
-!!! info
-    Before it clears anything, it saves the same zip [export](#post-apiexport) gives, notes and
-    picks included, to `exports/reset_<timestamp>.zip`. Those zips live in the `exports` volume, so
-    a rebuild keeps them. The [outbox](#get-apioutbox) is left alone. Production is never
-    touched.
+The API saves the [board export](#post-apiexport) in the `exports` volume before resetting the whole board.
+It clears notes, picks, pick history and trigger dismissals. It sets a cutoff for the board's activity view.
+The roster, presence, outbox and shared student data remain.
 
 ```json title="Response"
 {
@@ -593,31 +411,12 @@ the shared student data stays, since other boards use it.
 }
 ```
 
----
-
 ## GET /api/polling/
 
-Whether the daemon polls production for this board. A new board starts with it on.
-
-```json title="Response"
-{ "enabled": true }
-```
-
----
+Returns the board setting, initially `{"enabled":true}`.
+The [viewer requirement](../guides/configuration.md#the-dead-mans-switch) can still suspend polling.
 
 ## POST /api/polling/
 
-Pauses or resumes the daemon's production polling for this board. While it is paused, the daemon
-makes no production calls for the board. It picks up again within about a second of resuming, and
-backfills the board's students to fill the gap.
-
-```json title="Pause"
-{ "enabled": false }
-```
-
-Returns the new state, like `{ "enabled": false }`.
-
-!!! note
-    This is the manual pause. With `PIPELINE_REQUIRE_VIEWER`, which `compose.yml` turns on, the daemon
-    also stops polling a board whose dashboard nobody has open. It polls a board only when both
-    allow it. See [Configuration](../guides/configuration.md#the-dead-mans-switch).
+Send `{"enabled":false}` to pause or `{"enabled":true}` to resume. The API echoes the setting.
+Resuming requests a backfill. Other active boards can still fetch events for shared students.

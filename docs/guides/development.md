@@ -1,170 +1,116 @@
 ---
-description: Setup, the make targets, code style, where the code lives, CI, deploys and how the docs keep up.
+description: Install the development tools, find the code, run CI checks and publish changes.
 ---
 
 # Development
 
-A Makefile gives the common commands, ruff and prettier own the code style, and GitHub Actions runs
-the same checks on every pull request.
+Use the [quickstart](../quickstart.md) to run the board. To change the code, install the tools below.
 
-## Set Up
+## Set up
 
-You need Python 3.12, Node 20 and a Postgres you can reach for the backend tests. Clone with the
-submodule, since the learner-model engine lives in `vendor/agent-lm-packages`.
+Use Python 3.12 and Node 20 to match CI. Clone the shared engine with the application.
 
 ```bash
 git clone --recurse-submodules https://github.com/InviteInstitute/lm-dashboard
 cd lm-dashboard
-python3.12 -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -e ./vendor/agent-lm-packages
 make install
 ```
 
-`make install` runs `pip install -e '.[dev]'` and `npm install` in `frontend/`. Run it inside the
-virtualenv so `pytest` and `ruff` end up on your `PATH`.
+Install the engine first. `make install` installs the backend with development extras and the frontend dependencies.
 
 ## The Makefile
 
-`make` (or `make help`) lists every target. Each one is a thin wrapper over the compose files and
-`scripts/`, so it does what running those by hand would do.
+Run `make help` to list targets.
 
-| Target | What it does |
-|---|---|
-| `make dev` | start the local stack (API with reload, Vite on `:3000`). Ctrl-C stops it |
-| `make down` | stop the local stack |
-| `make logs`, `make ps` | follow the logs, show what is running |
-| `make test` | the backend (pytest) and frontend (vitest) tests |
-| `make lint` | ruff over the backend |
-| `make format` | ruff on the backend and prettier on the frontend, writing changes |
-| `make format-check` | the same checks without writing, the way CI runs them |
-| `make build` | build the frontend bundle |
-| `make deploy` | the guarded rollout on a server (see [Deploying](#deploying)) |
+| Command | Result |
+| --- | --- |
+| `make dev` | Start the API with reload and Vite on port 3000. Use Ctrl+C to stop. |
+| `make ps`, `make logs` | Check services or follow logs. |
+| `make down` | Stop the local stack. |
+| `make test` | Run pytest, then Vitest. |
+| `make lint` | Check Python with Ruff. |
+| `make format`, `make format-check` | Write formatting changes or check without writing. |
+| `make build` | Build the frontend. |
+| `make deploy` | Run the server's [deploy script](#deploying). |
 
-!!! tip "Docker that needs sudo"
-    The docker targets read a `COMPOSE` variable. On a host where docker needs sudo, run
-    `make dev COMPOSE='sudo docker compose'`.
+For local Docker setups that require sudo, use `make dev COMPOSE='sudo docker compose'`.
 
-## Code Style
+## Code style
 
-Ruff lints and formats the Python. Its config is in `pyproject.toml`. The rules are pyflakes, import sorting, pyupgrade and bugbear. Line length
-is left to the formatter.
+Ruff reads `pyproject.toml`. Prettier reads `frontend/.prettierrc.json`. Both projects use `.editorconfig`.
+Run `make format` before `make lint` and `make format-check`.
 
-Prettier formats the frontend (JSX and CSS), with its config in `frontend/.prettierrc.json`. An
-`.editorconfig` at the root keeps indentation and line endings the same across editors.
+To skip bulk formatting commits in file history, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
-```bash
-make format         # write changes
-make format-check   # only check, like CI
-```
+## Where things live
 
-!!! note "Keep blame readable"
-    The one-time bulk reformats are listed in `.git-blame-ignore-revs`. Run
-    `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.
+| Backend path | Responsibility |
+| --- | --- |
+| `app/main.py`, `app/turnstile.py` | Routes, board selection, browser checks and static files |
+| `app/db.py` | PostgreSQL schema, board queries and exports |
+| `app/pipeline/` | Source clients, polling, student workers and inactivity checks |
+| `app/zany.py` | Study events and the login check with INVITE's fork of ATLAS |
+| `app/goal_evidence.py` | Goal profiles for the student sheet |
+| `app/config.py`, `app/constants.py` | Environment settings and thresholds |
+| `vendor/agent-lm-packages` | `learner_models`, `goal_strategy` and `log_parser_delta_engine` |
+| `scripts/` | Deployment, log viewing and documentation updates |
 
-## Where Things Live
-
-The backend is the `app/` package.
-
-| Path | What it holds |
-|---|---|
-| `app/main.py` | the API, with every route, the board and ZANY gates, and the static app |
-| `app/db.py` | all the SQL, the schema and the export, behind plain functions |
-| `app/pipeline/` | the daemon, with the Reflecks client, the pollers, the per-student workers and the inactive sweep |
-| `app/zany.py` | reading ZANY's study logs from the store of INVITE's fork of ATLAS, and the research login |
-| `app/goal_evidence.py` | shapes the goal engine's per-run profiles for the student sheet |
-| `app/turnstile.py` | the Cloudflare Turnstile gate |
-| `app/config.py`, `app/constants.py` | settings from the environment, and the numbers you can tune |
-| `scripts/` | `deploy.sh`, `follow_logs.py`, and `docs_sync.py`, the docs bot that every INVITE repo shares |
-| `vendor/agent-lm-packages` | the engine, as a git submodule: `learner_models` (edit distance, triggers, episodes), `goal_strategy` (goal evidence) and `log_parser_delta_engine` (the readable program and the prompt) |
-
-The dashboard is `frontend/src/`. `CohortDashboard.jsx` holds the board's state and actions and
-wires the rest together.
-
-| Path | What it holds |
-|---|---|
-| `components/` | the header, the board and its cards, the alert feed, toasts, dialogs and the activity tracks |
-| `components/sheet/` | the student sheet, with its header, program, notes and trigger history |
-| `components/goals/` | goal evidence, with the run table, goal rows, the battery and their marks |
-| `hooks/` | the live data (stream and polling), the open student's detail, safe writes with the outbox, the board's source and the theme |
-| `lib/` | time formatting, a student's status and the download helper |
-| `styles/` | `carbon.scss` and the INVITE theme, then one stylesheet per area, loaded in order by `main.jsx` |
-| `constants.js` | the colors of runs, episodes and triggers, and the few timing numbers |
+| Path under `frontend/src/` | Responsibility |
+| --- | --- |
+| `CohortDashboard.jsx` | Board state and actions |
+| `components/` | Header, cards, alerts, dialogs and tracks |
+| `components/sheet/`, `components/goals/` | Student detail and goal evidence |
+| `hooks/` | Live updates, source selection, retries and theme |
+| `lib/`, `constants.js` | Time, status, downloads, colors and timing |
+| `styles/` | Carbon, the INVITE theme and area styles loaded by `main.jsx` |
 
 ## Tests
 
-`make test` runs both suites. The backend suite needs a Postgres it can reach and builds its own
-schema. [Running the tests](testing.md) has the details.
+[Set up a disposable database](testing.md#backend-pytest) before running `make test`.
+The backend suite clears tables before each test.
 
-## Continuous Integration
+## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request, in two jobs that
-match the make targets.
+On pull requests and pushes to `main`, `.github/workflows/ci.yml` runs two jobs.
 
-- The backend job installs the engine and the package, runs `ruff check` and `ruff format --check`
-  on `app`, `tests` and `scripts`, then runs pytest against a throwaway Postgres.
-- The frontend job runs the prettier check, the vitest suite and a production build.
-
-A green run means lint, formatting, both test suites and the frontend build all pass.
+- The backend checks `app`, `tests` and `scripts` with Ruff and runs pytest against PostgreSQL 18.
+- The frontend runs `npm ci`, checks formatting with Prettier, runs Vitest and builds for production.
 
 ## Deploying
 
-On the INVITE server, the live checkout is `/var/www/lm-dashboard` on `main`. A push to `main`
-makes GitHub call the server's webhook, which runs `/usr/local/bin/lm-dashboard-deploy.sh` as the
-`ubuntu` user. That script runs `make deploy`, which runs `scripts/deploy.sh`.
+Merge the pull request into `main`. The webhook runs `/usr/local/bin/lm-dashboard-deploy.sh` as `ubuntu`
+in `/var/www/lm-dashboard`. Use that entry point for a manual deployment on the INVITE server.
 
-`scripts/deploy.sh` refuses to run over uncommitted changes, pulls with `--ff-only`, updates the
-submodule, builds the image, recreates the `api` and `daemon` containers and waits for `/healthz` to
-answer 200. The database keeps running the whole time. The frontend is built inside the image, so
-there is no separate build step.
+The wrapper calls `make deploy`. The script rejects tracked local edits and pulls with `--ff-only`.
+If only `docs/`, `README.md`, `zensical.toml` or `.github/` changed, the running services stay up.
 
-A pull that only changes `docs/`, `README.md`, `zensical.toml` or `.github/` leaves the stack running.
-Rolling it would restart the daemon, which starts a new session and empties every card, and the
-image doesn't hold the docs anyway.
+For an application change, it updates the submodule, builds the image, replaces the API and daemon,
+then checks for `200` at `/healthz`. PostgreSQL stays up. The new daemon starts a [fresh session](../concepts/write-path.md#sessions), so plan the rollout between classes.
 
-So shipping a change means merging a pull request into `main`. Don't run `docker compose up` on the
-server by hand.
+## The docs
 
-## The Docs
+Edit Markdown in `docs/`. Add new pages to `zensical.toml` and [preview the site](../quickstart.md#read-these-docs-locally).
+[InviteInstitute/docs](https://github.com/InviteInstitute/docs) publishes the [Dashboard section](https://docs.inviteai.org/lm-dashboard/) and checks for updates every two minutes.
 
-The docs are the pages in `docs/`, with their nav in `zensical.toml`. They are published as the
-Learner Modeling Dashboard section of [docs.inviteai.org](https://docs.inviteai.org/lm-dashboard/),
-which also holds the ZANY and INVITE's ATLAS docs. That site's theme, home page and build live in
-InviteInstitute/docs, and the INVITE server rebuilds it within two minutes of a change here.
-`.github/workflows/docs.yml` keeps the pages up to date on every push to `main`. It calls
-`.github/workflows/docs-bot.yml`, the docs bot that zany, atlas-invite and agent call too, so the
-one copy of the bot lives here.
+For code changes, `.github/workflows/docs.yml` calls the shared `docs-bot.yml`.
+The job runs once at a time per repository. It needs `LUMEN_API_KEY`.
 
-1.  `scripts/docs_sync.py` sends the diff of the push, the code and the current docs to NCSA's
-    Lumen. It asks glm-5.3 first, then glm, then deepseek-v4.1, one try each, because Lumen's
-    gateway gives up on a request after about six minutes, which a busy model can hit on a long
-    prompt. Its instructions are the writing rules and skills from
-    [Maharsh17/claude-config](https://github.com/Maharsh17/claude-config), read fresh on each run,
-    so a change to those rules reaches the docs on the next push. A push that only changes the
-    docs skips the call.
-2.  The model returns only the pages that the change made wrong or incomplete. The script writes
-    them, and `zensical build --strict` checks that every link and page still holds.
-3.  If any page changed, the job commits it to `main`. That commit, by `github-actions[bot]`, is the
-    record of what the bot wrote, and docs.inviteai.org shows it a few minutes later.
+1. `scripts/docs_sync.py` sends the diff, selected source, current pages and [writing rules](https://github.com/Maharsh17/claude-config) to NCSA's Lumen.
+2. Lumen tries `glm-5.3`, `glm` and `deepseek-v4.1` in order. The script accepts only permitted paths from `.github/docs-bot.toml`.
+3. The job checks the site with `zensical build --strict` and commits changed pages to the branch.
 
-The job needs the repository secret `LUMEN_API_KEY`. The workflow runs one push at a time, so two
-quick pushes never race to commit the docs. A push the bot makes starts no workflow, so it never
-runs on its own commit, and the server's deploy skips a docs-only commit (see
-[Deploying](#deploying)).
+Documentation-only changes skip the model call. A bot commit starts no new workflow.
+Agent, ZANY and INVITE's ATLAS share the job. ZANY uses `npm run docs:check`.
 
-Each repo's `.github/docs-bot.toml` says which pages the bot may write and which code it reads,
-and `SETTINGS` at the top of `scripts/docs_sync.py` lists every key with its default. A path that
-normalizes to a different file, like `docs//changes/x.md` or `../x`, is refused, and so is an
-absolute path, because either could slip past the protected list. A repo picks its runner and its
-check in its `docs.yml`. zany and atlas-invite run the bot on `invite-runner` after CI, and zany
-checks with `npm run docs:check` instead of the Zensical build.
-
-To try it on your machine, set `LUMEN_API_KEY` and run the script from the root of the repo whose
-docs it should fix. It compares `--head` (default `HEAD`) with `--base` (default the commit
-before it) and only edits files in your checkout, so review them with `git diff`.
+To try the bot locally, set `LUMEN_API_KEY` and point `--style` at your checkout of the writing rules.
 
 ```bash
 python scripts/docs_sync.py --style ../claude-config
+git diff
 ```
 
-Edit the docs by hand whenever you like. The bot works from what is on `main`, so it keeps your
-changes and only fixes what the code made wrong.
+Use `--base` and `--head` to change the comparison. The defaults compare `HEAD` with its first parent.
+See `SETTINGS` in the script for file filters, protected paths and engine inputs.

@@ -1,114 +1,74 @@
 ---
-description: Run the whole stack (Postgres, the API and the daemon) with one docker compose command.
+description: Run a local Dashboard with Docker Compose and track a test student.
 ---
 
 # Quickstart
 
-One compose file runs the whole stack. That is Postgres, the API (which also serves the dashboard)
-and the ingestion daemon. It is the same file on your laptop and on the server.
+The development stack runs PostgreSQL, the API, one ingestion process and a Vite frontend.
 
-## Before You Start
+## Before you start
 
-You need Docker. On macOS and Windows that is Docker Desktop. On Linux it is Docker with the
-Compose v2 plugin. The daemon also needs network access to the Reflecks production server and an
-account on it.
+Install Git, Make, Python 3 and Docker with Compose v2. Use a development machine.
+You need an authorized Reflecks login, access to the source and Turnstile keys valid for your local site.
+
+```bash
+git clone --recurse-submodules https://github.com/InviteInstitute/lm-dashboard
+cd lm-dashboard
+```
 
 ## Configure
 
-Make two small files. Git ignores both.
+In a new clone, create the two local settings files. Git ignores both.
 
-1.  Copy the example for the app's secrets and fill it in.
+```bash
+cp .env.example .env.mirror
+python3 -c 'import secrets; print("POSTGRES_PASSWORD=" + secrets.token_hex(16))' > .env
+```
 
-    ```bash
-    cp .env.example .env.mirror
-    ```
-
-    `PROD_USERNAME` and `PROD_PASSWORD` are the daemon's Reflecks login. `SESSION_SECRET` signs the
-    API's cookies, and `TURNSTILE_SECRET` is the Cloudflare Turnstile secret key.
-    [Configuration](guides/configuration.md) lists every setting.
-
-2.  Pick a database password for compose.
-
-    ```bash
-    echo "POSTGRES_PASSWORD=$(python3 -c 'import secrets;print(secrets.token_hex(16))')" > .env
-    ```
-
-You don't set `DATABASE_URL` yourself, because compose builds it from that password. The API
-creates the schema when it starts, so there is no migration step either.
+Set `PROD_USERNAME`, `PROD_PASSWORD`, `SESSION_SECRET` and `TURNSTILE_SECRET` in `.env.mirror`.
+Use a long random session secret. Pair the Turnstile secret with `TURNSTILE_SITE_KEY` in `frontend/src/constants.js`.
+Compose builds `DATABASE_URL` from the database password.
+See [configuration](guides/configuration.md) for source and browser settings.
 
 ## Run
 
 ```bash
-make dev      # the same as: docker compose up
+make dev
 ```
 
-In development, compose also loads `compose.override.yml`. That runs the dashboard under Vite with
-hot reload at [http://localhost:3000](http://localhost:3000), which sends `/api` on to the API. It
-also mounts `app/` into the API and daemon containers. The API runs with `--reload` and restarts
-when you change the code. The daemon picks up a change when you run `docker compose restart daemon`.
-It also turns off the dead-man's switch, so a local board is polled as soon as it has students.
+Open <http://localhost:3000>. Vite forwards `/api` to FastAPI.
+The API creates the schema and reloads after code changes.
+Restart the ingestion process with `docker compose restart daemon` to pick up its changes.
 
-On a server, only the base file runs, and the API serves the built dashboard on
-`127.0.0.1:8000`. Put nginx or another reverse proxy in front of it for TLS.
-[Development](guides/development.md#deploying) shows how the INVITE server deploys it.
+Run one daemon per database. Concurrent writers can interfere with the import cursor.
+Development keeps polling for enabled boards without an open viewer.
+Use `make ps` to check services, `make logs` to follow output and `make down` to stop.
 
-!!! warning "Run exactly one daemon"
-    The ingest cursor and the duplicate check assume one writer. Compose starts one, so don't
-    start a second by hand.
+The [production deploy](guides/development.md#deploying) uses the base Compose file.
+The API serves the built frontend on `127.0.0.1:8000` behind nginx.
 
-A few commands you will use often.
+## Track your first student
+
+1. Complete the browser check. The signed cookie lasts 12 hours.
+2. Enter an authorized test ID under **Track student IDs** and choose **Track**.
+3. Run a program in the test session. The board loads activity since the daemon started.
+
+The browser keeps its board ID in local storage. Clearing site data starts a new board and loses the link to the old one.
+See [ZANY access](concepts/sources.md#the-research-login) for study records.
+
+## Read these docs locally
+
+From the repository root, use [uv](https://docs.astral.sh/uv/) to check links and preview the site.
 
 ```bash
-docker compose ps                  # what is running
-docker compose logs -f daemon      # follow one service (api, daemon or db)
-docker compose down                # stop everything
+uvx --from zensical==0.1.3 zensical build --strict
+uvx --from zensical==0.1.3 zensical serve
 ```
 
-## Track Your First Student
+Preview at <http://localhost:4000>. Compare with the [published guides](https://docs.inviteai.org/lm-dashboard/).
 
-Open the dashboard. The first time, the browser passes a Turnstile check, and it remembers that for
-12 hours. Type a student ID into **Track student IDs** beside the Students heading. The daemon
-copies the student's activity since it started, works out their state, and their card appears
-within a second or two.
+## Next steps
 
-!!! note "Each browser is its own board"
-    The board ID lives in the browser's local storage. Clearing the site's data starts a new,
-    empty board.
-
-## Read These Docs Locally
-
-The docs are published at [docs.inviteai.org](https://docs.inviteai.org/lm-dashboard/). To preview
-them here, with [Zensical](https://zensical.org) and the nav in `zensical.toml`, run this.
-
-```bash
-pip install zensical
-zensical serve
-```
-
-They serve on [http://localhost:4000](http://localhost:4000) and reload as you edit anything in
-`docs/`. `zensical build --strict` writes the static site to `site/`, which git ignores, and
-fails on a broken link or anchor.
-
-## Next Steps
-
-<div class="grid cards" markdown>
-
--   :material-monitor:{ .lg .middle } **[Using The Dashboard](guides/using-the-dashboard.md)**
-
-    ---
-
-    What the cards, the alert column and the student sheet show you.
-
--   :material-tune:{ .lg .middle } **[Configuration](guides/configuration.md)**
-
-    ---
-
-    Environment variables and daemon flags.
-
--   :material-wrench:{ .lg .middle } **[Development](guides/development.md)**
-
-    ---
-
-    The make targets, code style, CI and deploys.
-
-</div>
+- [Read cards and review alerts](guides/using-the-dashboard.md).
+- [Configure the daemon](guides/configuration.md).
+- [Run tests and deploy](guides/development.md).

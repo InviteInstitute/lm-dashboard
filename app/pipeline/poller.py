@@ -149,10 +149,7 @@ def drain(client, cursor, limit=500, overlap_seconds=2, tracked=None, since=None
                 # tick rebuilds it from the DB (which now has this event),
                 # rather than keep serving a buffer that's silently missing it.
                 evict(norm["studentID"])
-                logger.exception(
-                    "route failed for %s after persist; dropped worker for rehydrate",
-                    norm["studentID"],
-                )
+                logger.error("Routing failed after storage, dropped worker for replay")
                 raise
 
     # Drain finished and everything is durably written, now advance the cursor.

@@ -98,7 +98,7 @@ class StudentWorker:
             if evt.get("event_type") == "playgroundData":
                 self._associate_outcome(evt)
         except Exception:
-            logger.exception("goal_strategy feed failed for %s", self.student_id)
+            logger.error("Goal strategy feed failed")
 
     def _associate_outcome(self, evt):
         """A playgroundData event reports the playground state after the latest
@@ -148,7 +148,7 @@ class StudentWorker:
             try:
                 db.record_switch(self.student_id, kind, frm, to)
             except Exception:
-                logger.exception("record_switch failed for %s", self.student_id)
+                logger.error("Could not record a switch")
         if ev.get("studentID"):
             self.display_id = ev["studentID"]
         if ev.get("classCode"):
@@ -255,9 +255,7 @@ class StudentWorker:
                         db.upsert_goal_profile(self.student_id, idx, gr, session=session_key())
                         self.goal_written.add(idx)
                     except Exception:
-                        logger.exception(
-                            "upsert_goal_profile failed for %s run %s", self.student_id, idx
-                        )
+                        logger.error("Could not store goal profile")
                         continue
                 if idx < latest and (idx in self.goal_written or gr.get("status") != "profiled"):
                     self.gstream.release(idx)
@@ -363,4 +361,3 @@ def _rehydrate(worker):
         worker.fired[t] = db.fired_indices(worker.student_id, t, session=session_key())
     for row in db.student_tail(worker.student_id, BUFFER_MAX, since=_session_cutoff):
         worker.ingest(row, live=False)
-        logger.info("rehydrated %s with %d events", worker.student_id, len(worker.events))

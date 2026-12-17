@@ -31,9 +31,7 @@ def _persist(norm):
 # As Reflecks' drain re-reads an overlap (poller.drain's overlap_seconds), each drain reads again
 # the rows stored in the last OVERLAP before the newest it has seen: INVITE's ATLAS stamps a row before its
 # transaction commits, so a row can turn up after a newer one. Rows already stored are skipped.
-# ponytail: a row whose transaction takes longer than OVERLAP to commit is missed until the daemon
-# restarts (which rebuilds every ZANY student); INVITE's ATLAS's insert is one statement, so only a stuck
-# store does that. Number the rows by commit (xid8 column) if that is ever not enough.
+# A second pass compares sequence numbers for late commits outside this window.
 OVERLAP = timedelta(seconds=5)
 
 _con = None
@@ -50,23 +48,27 @@ def _store():
 def drain(cursor, tracked, since=None):
     """Store and route every row of a tracked ZANY student stored since the cursor (less OVERLAP)
     and at or after `since` (the daemon's session cutoff). Returns how many were new."""
-    studies = {zany.split(sid)[0].upper() for sid in tracked if zany.is_zany(sid)}
+    active = {sid for sid in tracked if zany.is_zany(sid)}
+    studies = {zany.split(sid)[0].upper() for sid in active}
     if not studies:
         return 0
     # INVITE's ATLAS names studies STUDY-0001; a tracked ID is case-folded (db.canon_id).
     starts = [t for t in (since, cursor.last_event_time and cursor.last_event_time - OVERLAP) if t]
     start = max(starts, default=datetime.min.replace(tzinfo=UTC))
-    seen = (cursor.last_event_time, cursor.last_source_id)
+    # The daemon retries with this same cursor after a write or connection failure.
+    latest, highest = cursor.last_event_time, cursor.last_source_id
     new, after = 0, None
     con = _store()
     try:
         while True:
-            rows = zany.rows_since(con, studies, start, after)
+            rows = zany.rows_since(con, studies, start, after, active=active)
             for seq, study, stored_at, record in rows:
                 after = (stored_at, seq)
-                if cursor.last_event_time is None or stored_at > cursor.last_event_time:
-                    cursor.last_event_time = stored_at
-                cursor.last_source_id = max(cursor.last_source_id or 0, seq)
+                if latest is None or stored_at > latest:
+                    latest = stored_at
+                highest = max(highest or 0, seq)
+                if record is None:
+                    continue
                 norm = zany._event(seq, study, stored_at, record)
                 if db.canon_id(norm["studentID"]) not in tracked or not _persist(norm):
                     continue
@@ -82,8 +84,9 @@ def drain(cursor, tracked, since=None):
     except psycopg.Error:
         con.close()  # the next tick connects again
         raise
-    if (cursor.last_event_time, cursor.last_source_id) != seen:
-        cursor.save()
+    if (latest, highest) != (cursor.last_event_time, cursor.last_source_id):
+        db.save_cursor(cursor.name, latest, highest)
+        cursor.last_event_time, cursor.last_source_id = latest, highest
     return new
 
 
@@ -93,3 +96,24 @@ def backfill_student(student_id, since=None):
     with zany.connect() as con:
         rows = zany.student_rows(con, student_id, since)
     return sum(_persist(zany._event(*row)) for row in rows)
+
+
+def reconcile(tracked, since):
+    """Recover late commits for active ZANY students within this session only."""
+    active = {sid for sid in tracked if zany.is_zany(sid)}
+    if not active:
+        return 0
+    missing = set()
+    with zany.connect() as con:
+        for rows in zany.event_keys(con, active, since):
+            present = db.zany_sequences([seq for seq, _ in rows])
+            missing.update(sid for seq, sid in rows if seq not in present and sid in active)
+    recovered = 0
+    for sid in missing:
+        # Replay in event order even when a missing record predates the current model.
+        try:
+            recovered += backfill_student(sid, since)
+        finally:
+            workers.evict(sid)
+            workers.get_worker(sid)
+    return recovered

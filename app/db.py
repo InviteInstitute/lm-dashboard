@@ -1122,6 +1122,11 @@ def save_cursor(name, last_event_time, last_source_id):
 # ==========================================================================
 # Pipeline queries: the append-only raw event log (written only by the poller)
 # ==========================================================================
+def zany_sequences(seqs):
+    rows = _query("SELECT zany_seq FROM vex_log WHERE zany_seq = ANY(%s)", (seqs,))
+    return {row["zany_seq"] for row in rows}
+
+
 def zany_row_exists(seq):
     return bool(_query("SELECT 1 FROM vex_log WHERE zany_seq = %s LIMIT 1", (seq,)))
 

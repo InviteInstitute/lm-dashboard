@@ -52,6 +52,8 @@ def main():
         level=logging.INFO,
         format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
     )
+    # HTTPX logs complete query strings at INFO, including student handles.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     interval = float(os.environ.get("PIPELINE_INTERVAL", 0.5))  # seconds per busy tick
     idle_max = float(os.environ.get("PIPELINE_IDLE_MAX", 5.0))  # longest idle wait
     limit = int(os.environ.get("PIPELINE_PAGE_LIMIT", 500))  # events per prod page
@@ -114,8 +116,9 @@ def main():
         try:
             workers.get_worker(r["studentID"]).recompute_and_write()
         except Exception as e:
-            log.warning("startup re-materialize failed for %s: %s", r["studentID"], e)
+            log.warning("Startup recompute failed (%s)", type(e).__name__)
 
+    next_check = time.monotonic() + 300
     fails = idle = 0
     while True:
         t0 = time.monotonic()
@@ -169,15 +172,17 @@ def main():
                     workers.get_worker(r["studentID"]).recompute_and_write()
                     db.mark_backfilled(r["studentID"])
                     backfilled_now = True
-                    log.info("backfilled + materialized %s", r["studentID"])
                 except Exception as e:
-                    log.warning("backfill failed for %s: %s", r["studentID"], e)
+                    log.warning("Backfill failed (%s)", type(e).__name__)
 
             if zcursor is not None:
                 try:
                     znew = zany_source.drain(zcursor, active_tracked, since=session_start)
+                    if t0 >= next_check:
+                        next_check = t0 + 300
+                        znew += zany_source.reconcile(active_tracked, session_start)
                 except Exception as e:  # the store or the network; Reflecks carries on
-                    log.warning("ZANY drain failed: %s", e)
+                    log.warning("ZANY poll failed (%s)", type(e).__name__)
             new = poller.drain(
                 client,
                 cursor,
@@ -190,19 +195,11 @@ def main():
         except ProdClientError as e:  # transient: 504/timeout/auth/etc.
             fails += 1
             delay = min(30.0, 0.5 * (2 ** min(fails, 6))) + random.uniform(0, 0.5)
-            log.warning("drain failed (%d): %s -- backoff %.1fs", fails, e, delay)
+            log.warning("Poll failed (%d, %s), retry in %.1fs", fails, type(e).__name__, delay)
             if fails >= 5:
                 log.error("UNHEALTHY: %d consecutive poll failures", fails)
             # Back off from Reflecks, but still model what ZANY brought in this tick.
             new, backoff = 0, delay
-        except Exception:
-            # Anything that isn't a known-transient prod error is almost
-            # certainly a bug on our side. Backing off would just hide it in a
-            # silent sleep loop, so instead we log it and re-raise, letting the
-            # process supervisor restart us with the error still visible.
-            log.exception("daemon tick crashed on a non-transient error -- exiting")
-            raise
-
         # Inference: recompute only the workers that took new events this tick,
         # writing each result into student_state.
         changed = workers.dirty_workers()
@@ -210,14 +207,14 @@ def main():
             try:
                 w.recompute_and_write()
             except Exception as e:
-                log.exception("inference failed for %s: %s", w.student_id, e)
+                log.error("Inference failed (%s)", type(e).__name__)
 
         # Triggers: sweep over EVERY student, not just the changed ones, because
         # inactivity is about students who have stopped producing events.
         try:
             triggers.evaluate()
         except Exception as e:
-            log.exception("trigger eval failed: %s", e)
+            log.error("Trigger evaluation failed (%s)", type(e).__name__)
 
         # Idle backoff: while events are flowing, sleep the base interval; once a
         # tick finds nothing to do, grow the wait exponentially toward PIPELINE_IDLE_MAX
@@ -239,5 +236,15 @@ def main():
         pause(max(backoff, target - elapsed))
 
 
+def run():
+    # Database exceptions and HTTP errors can include learner data. Keep the
+    # exit status for the supervisor without printing the exception body.
+    try:
+        main()
+    except Exception as error:
+        log.critical("Pipeline stopped (%s)", type(error).__name__)
+        raise SystemExit(1) from None
+
+
 if __name__ == "__main__":
-    main()
+    run()

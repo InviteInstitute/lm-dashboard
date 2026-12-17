@@ -50,7 +50,10 @@ const withRoutes = (overrides = {}) =>
 
 beforeEach(() => {
   withRoutes();
-  api.post.mockResolvedValue({ data: {} });
+  api.post.mockImplementation(async (_, body) => ({
+    status: 200,
+    data: { saved: true, request_id: body?.request_id },
+  }));
 });
 
 describe("CohortDashboard", () => {
@@ -224,13 +227,18 @@ describe("CohortDashboard", () => {
     const pick = await screen.findByText("Mark Picked");
     fireEvent.click(pick);
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith("/api/picked/", {
-        studentID: "alice",
-        picked: true,
-        source: "roster",
-        trigger_id: null,
-        trigger_type: null,
-      });
+      expect(api.post).toHaveBeenCalledWith(
+        "/api/picked/",
+        {
+          request_id: expect.any(String),
+          studentID: "alice",
+          picked: true,
+          source: "roster",
+          trigger_id: null,
+          trigger_type: null,
+        },
+        { timeout: 15000 },
+      );
     });
   });
 
@@ -257,13 +265,18 @@ describe("CohortDashboard", () => {
     const feed = await screen.findByRole("complementary", { name: "Needs Intervention" });
     fireEvent.click(await within(feed).findByText("Mark Picked"));
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith("/api/picked/", {
-        studentID: "alice",
-        picked: true,
-        source: "intervention",
-        trigger_id: 9,
-        trigger_type: "wheel_spin",
-      });
+      expect(api.post).toHaveBeenCalledWith(
+        "/api/picked/",
+        {
+          request_id: expect.any(String),
+          studentID: "alice",
+          picked: true,
+          source: "intervention",
+          trigger_id: 9,
+          trigger_type: "wheel_spin",
+        },
+        { timeout: 15000 },
+      );
     });
   });
 
@@ -949,11 +962,13 @@ describe("CohortDashboard", () => {
       expect(api.post).toHaveBeenCalledWith(
         "/api/notes/",
         expect.objectContaining({
+          request_id: expect.any(String),
           studentID: "alice",
           text: "looks stuck on the loop",
           trigger_id: 3,
           trigger_type: "wheel_spin",
         }),
+        { timeout: 15000 },
       ),
     );
   });
@@ -1097,13 +1112,17 @@ describe("CohortDashboard", () => {
     // After both retries the raw input is parked verbatim...
     await waitFor(
       () =>
-        expect(api.post).toHaveBeenCalledWith("/api/outbox/", {
-          request_id: expect.any(String),
-          requires_zany: false,
-          op: "absent: alice",
-          payload: { studentID: "alice", present: false },
-          error: "Network Error",
-        }),
+        expect(api.post).toHaveBeenCalledWith(
+          "/api/outbox/",
+          {
+            request_id: expect.any(String),
+            requires_zany: false,
+            op: "absent: alice",
+            payload: { studentID: "alice", present: false },
+            error: "Network Error",
+          },
+          { timeout: 15000 },
+        ),
       { timeout: 3000 },
     );
     // ...and the failure is loud: a sticky toast naming the action.

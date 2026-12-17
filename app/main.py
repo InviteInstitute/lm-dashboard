@@ -245,6 +245,13 @@ def _student_here(request, student_id):
     return sid
 
 
+@app.exception_handler(db.ReceiptConflict)
+async def _receipt_conflict(request, exc):
+    return JSONResponse(
+        {"detail": "This request belongs to another or archived action."}, status_code=409
+    )
+
+
 @app.exception_handler(db.ResearchLoginRequired)
 async def _locked(request, exc):
     return JSONResponse({"detail": "zany_locked"}, status_code=403)
@@ -745,6 +752,7 @@ class PresenceBody(BaseModel):
 
 
 class PickedBody(BaseModel):
+    request_id: UUID | None = None
     studentID: str
     picked: bool
     source: str = "roster"  # 'roster' | 'intervention'
@@ -773,8 +781,12 @@ def set_picked(request: Request, body: PickedBody, wsid: int = Depends(current_w
         trigger_id=body.trigger_id,
         trigger_type=body.trigger_type,
         workspace_id=wsid,
+        request_id=body.request_id,
     )
-    return {"studentID": sid, "picked": body.picked}
+    result = {"studentID": sid, "picked": body.picked}
+    if body.request_id is not None:
+        result.update(request_id=body.request_id, saved=True)
+    return result
 
 
 TRIGGER_TYPES = tuple(TRIGGER_LABELS)
@@ -816,6 +828,7 @@ def set_triggers_config(body: TriggerConfigBody, wsid: int = Depends(current_wor
 
 
 class NoteBody(BaseModel):
+    request_id: UUID | None = None
     studentID: str
     text: str
     trigger_id: int | None = None
@@ -829,7 +842,12 @@ def add_note(request: Request, body: NoteBody, wsid: int = Depends(current_works
     Persisted on the note table, so it's included in the CSV export."""
     sid = _student_here(request, body.studentID)
     text = _required(body.text, "text")
-    return db.add_note(sid, text, body.trigger_id, body.trigger_type, workspace_id=wsid)
+    result = db.add_note(
+        sid, text, body.trigger_id, body.trigger_type, workspace_id=wsid, request_id=body.request_id
+    )
+    if body.request_id is not None:
+        result.update(request_id=body.request_id, saved=True)
+    return result
 
 
 @app.get("/api/notes/")

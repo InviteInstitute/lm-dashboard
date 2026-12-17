@@ -29,6 +29,7 @@ flowchart TB
 | Shared | `meta`, `channel_rev` | Session start and live channel counters |
 | Board | `workspace`, `tracked_student` | Browser key, roster, presence and interview selection |
 | Board | `note`, `pick_event`, `trigger_ack`, `outbox` | Notes, pick history, dismissed alerts and failed writes |
+| Board | `write_receipt` | A request UUID and a reference to the original note or pick. Reset clears the reference but reserves the UUID until the board is deleted. |
 | Board | `workspace_setting` | Source, polling, disabled triggers, last viewer time and reset time |
 
 ## Tables the log can't rebuild

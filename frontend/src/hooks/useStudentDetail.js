@@ -12,9 +12,11 @@ export function useStudentDetail(sid, visible, states, triggers) {
   const [detail, setDetail] = React.useState(null);
   const [loadedFor, setLoadedFor] = React.useState(null); // the student whose fetch last settled
   const [notes, setNotes] = React.useState([]);
+  const [revision, refreshNotes] = React.useReducer((n) => n + 1, 0);
   const [history, setHistory] = React.useState([]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    setNotes([]);
     setDetail(null);
     setHistory([]);
   }, [sid]);
@@ -51,18 +53,23 @@ export function useStudentDetail(sid, visible, states, triggers) {
     };
   }, [sid, triggers]);
 
-  const refreshNotes = React.useCallback(async () => {
-    if (!sid) return;
-    try {
-      setNotes((await api.get("/api/notes/", { params: { studentID: sid } })).data.notes || []);
-    } catch {
-      /* a blip must not look like "no notes" */
-    }
-  }, [sid]);
+  // A save can finish after the researcher has switched students. Refresh
+  // only the current sheet, and ignore earlier replies even on the same sheet.
   React.useEffect(() => {
-    setNotes([]);
-    refreshNotes();
-  }, [refreshNotes]);
+    if (!sid) return;
+    let current = true;
+    api
+      .get("/api/notes/", { params: { studentID: sid } })
+      .then(({ data }) => {
+        if (current) setNotes(data.notes || []);
+      })
+      .catch(() => {
+        /* Keep the last good response for this student. */
+      });
+    return () => {
+      current = false;
+    };
+  }, [sid, revision]);
 
   return { detail, loading: !detail && loadedFor !== sid, notes, history, refreshNotes };
 }

@@ -63,16 +63,26 @@ The browser derives the card's status from the [alert feed](../reference/api.md#
 
 ## Saving a researcher's input
 
-For notes, roster edits, picks and dismissals, `useSafeWrite` retries after 250 and 500 milliseconds.
-If all attempts fail, **Not saved** names the action. The browser tries to keep a copy in local
-storage and sends the failed input to the [server outbox](../reference/api.md#post-apioutbox).
-Each pending input has its own board and request ID. The browser removes the local copy only
-after the server confirms the same ID and the local entry still matches. Reconnecting retries
-outstanding entries. An outbox receipt confirms a record of the failed action. Check the board
-before repeating the action itself.
+Before sending a note or interview pick, `useSafeWrite` gives it a request ID and tries to
+save a recovery copy in local storage. Browsers with Web Locks skip another tab's active
+save during recovery. The API commits the action and its receipt together. A repeat request
+with the same ID and contents returns the original result. Retrying an unchanged note in
+the open editor keeps its ID. A new edit gets a new ID.
 
-Use the same browser profile on a trusted research device. A pending entry can contain the text
-of a note. Clearing or blocking storage can prevent recovery.
+The browser waits up to 15 seconds per note, pick or recovery request. It retries the
+original action after 250 and 500 milliseconds unless the server reports a conflict.
+Only a matching `200` response with `saved: true` clears the note editor. A late reply
+for a different student cannot replace the current student's notes.
+
+After a failure, **Not saved** names the action. The browser sends the pending input to
+the [server outbox](../reference/api.md#post-apioutbox) for review. For roster edits and
+dismissals it first tries to make a local copy at this point. Reconnecting sends pending
+copies to the outbox without applying the original action. A matching save or outbox receipt
+removes the local copy only if its contents still match.
+
+Use the same browser profile on a trusted research device. A pending entry can contain
+note text and a student ID in plain text. Anyone with access to that profile may be able
+to read it. Clearing or blocking storage can prevent recovery.
 
 [View the outbox](../reference/api.md#get-apioutbox) or [export the board](../guides/using-the-dashboard.md#export).
 Reset leaves the outbox intact.

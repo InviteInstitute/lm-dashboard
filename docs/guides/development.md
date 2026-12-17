@@ -70,16 +70,16 @@ To skip bulk formatting commits in file history, run `git config blame.ignoreRev
 ## Tests
 
 [Set up a disposable database](testing.md#backend-pytest) before running `make test`.
-The backend suite clears tables before each test.
+The backend suite creates a private schema and clears only its own tables before each test.
 
 ## Continuous integration
 
 On pull requests and pushes to `main`, `.github/workflows/ci.yml` runs two jobs.
 
-- The backend checks `app`, `tests` and `scripts` with Ruff and runs pytest against PostgreSQL 18.
-- The frontend installs the same locked dependencies as Docker, checks for high and critical advisories, checks formatting, runs Vitest and builds for production.
+- The backend runs Ruff, tests generated request histories against PostgreSQL 18 and checks the [delivery models](testing.md#check-the-delivery-models) with TLC.
+- The frontend installs the same locked dependencies as Docker, checks advisories and formatting, runs Vitest and tests the production build in Chromium with its own PostgreSQL database.
 
-The last frontend step prints SHA-256 checksums for the HTML, JavaScript and CSS. Compare them
+CI prints SHA-256 checksums for the HTML, JavaScript and CSS. Compare them
 with the files in `/app/frontend/dist` in the running API container after a release.
 When updating Node, change the version in the CI job and both container images together.
 
@@ -91,7 +91,13 @@ in `/var/www/lm-dashboard`. Use that entry point for a manual deployment on the 
 The wrapper calls `make deploy`. The script rejects tracked local edits and pulls with `--ff-only`.
 If only `docs/`, `README.md`, `zensical.toml` or `.github/` changed, the running services stay up.
 
-For an application change, it updates the submodule, builds the image, replaces the API and daemon,
+For an application change, the deploy uses `gh` to wait for the push run for the exact
+revision on `main`. Both `backend` and `frontend` must finish successfully. The check skips
+later documentation commits and rechecks a newer build if one arrives during the wait.
+If checks fail or GitHub is unavailable, the running services stay up. Check the CI run
+before retrying the deployment. The checkout can be ahead of the running containers.
+
+After checks pass, the script updates the submodule, builds the image, replaces the API and daemon,
 then checks for `200` at `/healthz`. PostgreSQL stays up. The new daemon starts a [fresh session](../concepts/write-path.md#sessions), so plan the rollout between classes.
 
 ## The docs

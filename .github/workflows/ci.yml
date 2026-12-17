@@ -8,10 +8,13 @@ on:
   pull_request:
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
-    services:
+    services: &test_services
       postgres:
         image: postgres:18
         env:
@@ -27,7 +30,7 @@ jobs:
           --health-retries 10
     env:
       # The suite creates its schema on the fly (db.init_db), so no migration step.
-      DATABASE_URL: postgresql://lmdash:lmdash@localhost:5432/lm_dashboard_test
+      TEST_DATABASE_URL: postgresql://lmdash:lmdash@localhost:5432/lm_dashboard_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,18 +48,36 @@ jobs:
       - name: Format check
         run: ruff format --check app tests scripts
 
-      - name: Test
+      - name: Test the API and generated histories against PostgreSQL
         run: pytest -q
+      - name: Set up Java for TLC
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-package: jre
+          java-version: '17'
+          verify-signature: true
+          settings-path: ${{ runner.temp }}
+      - name: Check receipts, resets, recovery and archive access
+        timeout-minutes: 5
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 60 \
+            -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          python tests/delivery/check.py "$RUNNER_TEMP/tla2tools.jar"
 
   frontend:
     runs-on: ubuntu-latest
+    services: *test_services
     env:
+      TEST_DATABASE_URL: postgresql://lmdash:lmdash@localhost:5432/lm_dashboard_test
       IBM_TELEMETRY_DISABLED: "true" # IBM Carbon's packages report installs unless this is set
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.24.0"
@@ -73,3 +94,14 @@ jobs:
         run: npm run build
       - name: Record frontend checksums
         run: cd dist && sha256sum index.html assets/*.js assets/*.css
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Exercise this build in Chromium with the API and PostgreSQL
+        timeout-minutes: 8
+        working-directory: .
+        run: |
+          pip install -e ./vendor/agent-lm-packages
+          pip install -e '.[dev,browser]'
+          python -m playwright install --with-deps --only-shell chromium
+          pytest -q tests/browser_receipts.py

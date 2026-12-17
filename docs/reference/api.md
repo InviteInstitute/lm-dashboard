@@ -333,7 +333,8 @@ For an alert, use `intervention` with its ID and type.
 ```
 
 The response includes `studentID` and `picked`. The API updates `picked_at` and records a `pick_event`.
-A blank ID returns `400`.
+A blank ID returns `400`. Supply a [request ID](#retry-a-note-or-pick) to retry a pick
+without appending a second event or reversing a later change.
 
 ## GET /api/notes/
 
@@ -358,6 +359,18 @@ Send the ID and note text. The two trigger fields are optional.
 ```
 
 The response contains the new note. Blank IDs or text return `400`.
+
+### Retry a note or pick
+
+Include a fresh UUID in `request_id` when submitting a note or pick. The server adds
+`saved: true` and the same ID to its `200` response after commit. If the reply goes
+missing, repeat the original request on the same board with the same ID. A note keeps
+its original timestamp and ID. A repeated pick confirms the original request even if
+the current flag has changed.
+
+Reusing the ID with a different action, student or payload returns `409`. Reset reserves
+the ID and removes the reference to the archived action, so replay also returns `409`.
+Clients that omit `request_id` can still write, but each attempt counts as a new action.
 
 ## POST /api/outbox/
 

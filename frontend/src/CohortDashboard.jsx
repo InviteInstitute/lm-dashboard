@@ -159,12 +159,11 @@ const CohortDashboard = () => {
     }
   };
 
-  // A typed note is the most irreplaceable input on the board: it either lands
-  // or is parked in the outbox with a red toast, never dropped.
-  const addNote = async (sid, text, trigger = null) => {
+  // Both composers wait for a receipt before clearing the draft.
+  const addNote = async (sid, text, request_id, trigger = null) => {
     const t = (text || "").trim();
     if (!sid || !t) return;
-    const body = { studentID: sid, text: t };
+    const body = { studentID: sid, text: t, request_id };
     if (trigger) {
       body.trigger_id = trigger.id;
       body.trigger_type = trigger.trigger_type;
@@ -172,9 +171,10 @@ const CohortDashboard = () => {
     try {
       await safeWrite(`note on ${sid}`, "/api/notes/", body);
     } catch {
-      /* parked in the outbox; the toast already said so */
+      return false;
     }
     if (sid === selected) sheet.refreshNotes();
+    return true;
   };
 
   const dismissAlert = async (id) => {
@@ -344,7 +344,7 @@ const CohortDashboard = () => {
           onOpen={setSelected}
           onDismiss={dismissAlert}
           onPick={(t, picked) => setPicked(t.studentID, picked, t)}
-          onAddNote={(t, text) => addNote(t.studentID, text, t)}
+          onAddNote={(t, text, id) => addNote(t.studentID, text, id, t)}
           onDismissSwitch={dismissSwitch}
         />
       </main>
@@ -359,7 +359,7 @@ const CohortDashboard = () => {
           loading={sheet.loading}
           history={sheet.history}
           notes={sheet.notes}
-          onAddNote={(text) => addNote(selected, text)}
+          onAddNote={(text, id) => addNote(selected, text, id)}
           onClose={() => setSelected(null)}
         />
       )}

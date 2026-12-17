@@ -2,6 +2,7 @@
 // identity switches no one has dismissed yet. Each alert can be dismissed,
 // picked, or noted on the spot.
 import React from "react";
+import { useNoteDraft } from "../hooks/useNoteDraft";
 import { Button, IconButton, TextArea } from "@carbon/react";
 import { Close } from "@carbon/icons-react";
 import { TRIGGERS } from "../constants";
@@ -38,7 +39,7 @@ const FeedItem = ({ tone, name, age, ageTitle, dismissLabel, onOpen, onDismiss, 
 );
 
 const NoteEditor = ({ alert, name, onSave }) => {
-  const [text, setText] = React.useState("");
+  const { text, edit: setText, saving, save } = useNoteDraft(onSave);
   return (
     <div className="feed-note" onClick={(e) => e.stopPropagation()}>
       <TextArea
@@ -47,11 +48,12 @@ const NoteEditor = ({ alert, name, onSave }) => {
         hideLabel
         rows={2}
         value={text}
+        readOnly={saving}
         autoFocus
         placeholder="What did you see during this alert?"
         onChange={(e) => setText(e.target.value)}
       />
-      <Button size="sm" disabled={!text.trim()} onClick={() => onSave(text)}>
+      <Button size="sm" disabled={saving || !text.trim()} onClick={save}>
         Save Note
       </Button>
     </div>
@@ -127,9 +129,10 @@ export const AlertFeed = ({
                   <NoteEditor
                     alert={t}
                     name={name}
-                    onSave={(text) => {
-                      onAddNote(t, text);
-                      setNoteFor(null);
+                    onSave={async (text, id) => {
+                      const saved = await onAddNote(t, text, id);
+                      if (saved) setNoteFor((current) => (current === t.id ? null : current));
+                      return saved;
                     }}
                   />
                 )}

@@ -14,11 +14,13 @@ import json
 import os
 import time
 from datetime import timedelta
+from uuid import UUID, uuid4
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import TimestampSigner
 from learner_models import extract_workspace_xml
@@ -228,11 +230,31 @@ async def current_workspace_id(request: Request) -> int:
     # source or unlocking.
     path = request.url.path
     if not path.startswith(("/api/source/", "/api/zany/")):
-        source = await run_in_threadpool(board_source, wsid)
+        # Use this authorized selection throughout the request, even if a second tab switches.
+        source = request.state.source = await run_in_threadpool(board_source, wsid)
         if source != REFLECKS and not zany_unlocked(request):
             raise HTTPException(status_code=403, detail="zany_locked")
     request.state.workspace_id = wsid
     return wsid
+
+
+def _student_here(request, student_id):
+    sid = _required(student_id, "studentID")
+    if not _in_source(sid, request.state.source):
+        raise HTTPException(status_code=404, detail="No such student in this source")
+    return sid
+
+
+@app.exception_handler(db.ResearchLoginRequired)
+async def _locked(request, exc):
+    return JSONResponse({"detail": "zany_locked"}, status_code=403)
+
+
+@app.exception_handler(db.StudySnapshotUnavailable)
+async def _unconfirmed(request, exc):
+    return JSONResponse(
+        {"detail": "ATLAS could not confirm the archive. Try again."}, status_code=503
+    )
 
 
 class UnlockBody(BaseModel):
@@ -314,7 +336,9 @@ def source_set(body: SourceBody, request: Request, wsid: int = Depends(current_w
 
 
 @app.get("/api/student_states/")
-def student_states(classCode: str | None = None, wsid: int = Depends(current_workspace_id)):
+def student_states(
+    request: Request, classCode: str | None = None, wsid: int = Depends(current_workspace_id)
+):
     """The dashboard's primary read: the materialized state for the students on
     this workspace's roster. Optional `classCode` narrows the result. Rows sort by
     most recent activity; the dashboard derives a student's status from the
@@ -326,7 +350,7 @@ def student_states(classCode: str | None = None, wsid: int = Depends(current_wor
     # has polled for VIEWER_PRESENT_SECONDS.
     db.set_workspace_setting(wsid, "viewer_last_seen", db.now().isoformat())
     since = db.reset_since(wsid)
-    source = board_source(wsid)
+    source = request.state.source
     rows = [
         _shape_state(s, since=since)
         for s in db.list_student_states(class_code=classCode, workspace_id=wsid)
@@ -400,11 +424,14 @@ async def stream(request: Request, wsid: int = Depends(current_workspace_id)):
 
 
 @app.get("/api/student_states/{student_id}/")
-def student_state_detail(student_id: str, wsid: int = Depends(current_workspace_id)):
+def student_state_detail(
+    request: Request, student_id: str, wsid: int = Depends(current_workspace_id)
+):
     """The heavy payload for a single student, the cohort fields plus the
     playground prompt the grid leaves out. The detail modal calls this on open.
     Returns 404 when the student isn't on this workspace's roster or has no
     materialized state yet."""
+    student_id = _student_here(request, student_id)
     rows = db.list_student_states([student_id], workspace_id=wsid)
     if not rows:
         raise HTTPException(status_code=404, detail="no state for that student")
@@ -428,14 +455,14 @@ def student_state_detail(student_id: str, wsid: int = Depends(current_workspace_
 
 
 @app.get("/api/triggers/")
-def triggers(wsid: int = Depends(current_workspace_id)):
+def triggers(request: Request, wsid: int = Depends(current_workspace_id)):
     """The intervention feed for this workspace: still-open triggers on its roster
     plus any resolved within the last TRIGGER_RECENT_SECONDS, newest first, that
     this workspace hasn't dismissed, of the types it hasn't switched off."""
     now = db.now()
     cutoff = now - timedelta(seconds=TRIGGER_RECENT_SECONDS)
     since = db.reset_since(wsid)
-    source = board_source(wsid)
+    source = request.state.source
     hidden = _disabled_triggers(wsid)
     feed = [
         t
@@ -493,12 +520,11 @@ def triggers(wsid: int = Depends(current_workspace_id)):
 
 
 @app.get("/api/triggers/history/")
-def trigger_history(studentID: str, wsid: int = Depends(current_workspace_id)):
+def trigger_history(request: Request, studentID: str, wsid: int = Depends(current_workspace_id)):
     """One student's full trigger history, newest first -- open, resolved, and
     dismissed alike -- with this workspace's dismiss state. The detail modal
     renders this as the trigger-history grid."""
-    if not studentID:
-        raise HTTPException(status_code=400, detail="provide studentID")
+    studentID = _student_here(request, studentID)
     rows = []
     for t in db.trigger_history(studentID, workspace_id=wsid, since=db.reset_since(wsid)):
         d = t["detail"] or {}
@@ -528,20 +554,21 @@ class AckBody(BaseModel):
 
 
 @app.post("/api/triggers/ack/")
-def ack_trigger(body: AckBody, wsid: int = Depends(current_workspace_id)):
+def ack_trigger(request: Request, body: AckBody, wsid: int = Depends(current_workspace_id)):
     """Dismiss (for this workspace) a single trigger by id, or every trigger for a
     student."""
     if body.id is not None:
+        _student_here(request, db.event_owner(body.id, wsid, switch=False))
         n = db.ack_by_id(body.id, workspace_id=wsid)
     elif body.studentID:
-        n = db.ack_by_student(body.studentID, workspace_id=wsid)
+        n = db.ack_by_student(_student_here(request, body.studentID), workspace_id=wsid)
     else:
         raise HTTPException(status_code=400, detail="provide id or studentID")
     return {"acknowledged": n}
 
 
 @app.get("/api/switches/")
-def switches(wsid: int = Depends(current_workspace_id)):
+def switches(request: Request, wsid: int = Depends(current_workspace_id)):
     """Identity switches (a handle's casing flipped, or it showed up in a new
     class) detected for the students on this workspace's roster, newest first. The
     dashboard polls this for the live toast and the reviewable Switches feed."""
@@ -556,7 +583,7 @@ def switches(wsid: int = Depends(current_workspace_id)):
             "acknowledged": bool(r["acknowledged"]),
         }
         for r in db.list_switches(limit=100, workspace_id=wsid, since=db.reset_since(wsid))
-        if _in_source(r["studentID"], board_source(wsid))
+        if _in_source(r["studentID"], request.state.source)
     ]
     return {"switches": items, "unacked": sum(1 for i in items if not i["acknowledged"])}
 
@@ -566,35 +593,44 @@ class SwitchAckBody(BaseModel):
 
 
 @app.post("/api/switches/ack/")
-def ack_switch(body: SwitchAckBody):
+def ack_switch(request: Request, body: SwitchAckBody, wsid: int = Depends(current_workspace_id)):
     """Dismiss one switch so it stops showing as new in the feed."""
+    _student_here(request, db.event_owner(body.id, wsid, switch=True))
     return {"acknowledged": db.ack_switch(body.id)}
 
 
 class OutboxBody(BaseModel):
+    request_id: UUID | None = None
+    requires_zany: bool | None = None
     op: str
     payload: dict | None = None
     error: str | None = None
 
 
 @app.post("/api/outbox/")
-def outbox_store(body: OutboxBody, wsid: int = Depends(current_workspace_id)):
-    """Park a researcher input whose primary write failed its retries. The
-    dashboard sends the original request body verbatim so nothing typed or
-    clicked is ever lost -- the row can be replayed by hand later."""
-    db.record_outbox(
+def outbox_store(request: Request, body: OutboxBody, wsid: int = Depends(current_workspace_id)):
+    """Record a failed researcher input for manual recovery on this board."""
+    # Older offline queues carry no source. Treat unknown entries as study data where enabled.
+    protected = zany.enabled() if body.requires_zany is None else body.requires_zany
+    stored = db.record_outbox(
         body.op,
-        json.dumps(body.payload) if body.payload is not None else None,
+        json.dumps(body.payload, sort_keys=True) if body.payload is not None else None,
         body.error,
         workspace_id=wsid,
+        requires_zany=request.state.source != REFLECKS or protected,
+        request_id=body.request_id,
     )
-    return {"stored": True}
+    if not stored:
+        raise HTTPException(status_code=409, detail="This receipt belongs to another input")
+    if body.request_id is None:
+        return {"stored": True}
+    return {"stored": True, "request_id": body.request_id}
 
 
 @app.get("/api/outbox/")
-def outbox_list(wsid: int = Depends(current_workspace_id)):
+def outbox_list(request: Request, wsid: int = Depends(current_workspace_id)):
     """This workspace's parked failed inputs, newest first (inspection/replay)."""
-    rows = db.list_outbox(workspace_id=wsid)
+    rows = db.list_outbox(workspace_id=wsid, unlocked=zany_unlocked(request))
     return {"outbox": rows, "count": len(rows)}
 
 
@@ -604,8 +640,8 @@ class TrackBody(BaseModel):
 
 
 @app.get("/api/tracked/")
-def tracked_list(wsid: int = Depends(current_workspace_id)):
-    source = board_source(wsid)
+def tracked_list(request: Request, wsid: int = Depends(current_workspace_id)):
+    source = request.state.source
     rows = [
         {**r, "display": _shown(r["display"])}
         for r in db.tracked_list(workspace_id=wsid)
@@ -615,51 +651,74 @@ def tracked_list(wsid: int = Depends(current_workspace_id)):
 
 
 @app.post("/api/tracked/")
-def tracked_mutate(body: TrackBody, wsid: int = Depends(current_workspace_id)):
+def tracked_mutate(request: Request, body: TrackBody, wsid: int = Depends(current_workspace_id)):
     """Start or stop tracking a student on this workspace's board. {studentID}
     adds them (the daemon then backfills); {studentID, remove: true} untracks them
     (their shared data is purged only if no other board still tracks them)."""
     sid = _required(body.studentID, "studentID")
+    # On a ZANY board, an ID typed is a participant ID in that board's study.
+    source = request.state.source
+    if source.startswith(zany.PREFIX) and not zany.is_zany(sid):
+        sid = zany.key(source[len(zany.PREFIX) :], sid)
+    sid = _student_here(request, sid)
     if body.remove:
         db.tracked_remove(sid, workspace_id=wsid)
         return {"removed": sid}
-    # On a ZANY board, an ID typed is a participant ID in that board's study.
-    source = board_source(wsid)
-    if source.startswith(zany.PREFIX) and not zany.is_zany(sid):
-        sid = zany.key(source[len(zany.PREFIX) :], sid)
     db.tracked_add(sid, workspace_id=wsid)
     return {"added": sid}
 
 
 @app.post("/api/export/")
-def export(wsid: int = Depends(current_workspace_id)):
+def export(request: Request, wsid: int = Depends(current_workspace_id)):
     """Stream a CSV snapshot of THIS workspace's data as a zip the browser
     downloads. A pure read built entirely in memory; nothing is modified."""
     stamp = db.now()
     name = f"lm-dashboard_export_{stamp.strftime('%Y-%m-%d_%H%M%S')}.zip"
     return Response(
-        content=db.export_zip_bytes(workspace_id=wsid),
+        content=db.export_zip_bytes(workspace_id=wsid, unlocked=zany_unlocked(request)),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 
 @app.post("/api/reset/")
-def reset(wsid: int = Depends(current_workspace_id)):
+def reset(request: Request, wsid: int = Depends(current_workspace_id)):
     """Start THIS workspace fresh: clear its notes, the interview-pick state
     (picked toggles + pick history) and its trigger dismissals, and from now on
     show only activity after this moment on every part of the student tile (runs,
     episodes, goal evidence, alerts, trigger history, switches). The roster and
     presence stay, and the SHARED per-student mirror is left intact (other boards
     depend on it). This board just reads it from the reset on. The same zip the
-    Export button gives, notes and picks included, is saved to
-    exports/reset_<timestamp>.zip first, so nothing is lost. Production is never
-    touched."""
+    Export button gives, notes and picks included, is saved to a unique file
+    in exports before the reset commits."""
     stamp = db.now()
-    backup = config.BASE_DIR / "exports" / f"reset_{stamp.strftime('%Y-%m-%d_%H%M%S')}.zip"
-    backup.parent.mkdir(exist_ok=True)
-    backup.write_bytes(db.export_zip_bytes(workspace_id=wsid))
-    db.reset_workspace(workspace_id=wsid)
+    directory = config.BASE_DIR / "exports"
+    backup = directory / f"reset_{stamp:%Y-%m-%d_%H%M%S}_{uuid4().hex}.zip"
+
+    def save(data):
+        directory.mkdir(mode=0o770, exist_ok=True)
+        # Exclusive create protects previous archives. Make both the bytes and the new
+        # directory entry durable before the database is allowed to commit the reset.
+        with os.fdopen(os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o660), "wb") as f:
+            try:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            except OSError:
+                backup.unlink(missing_ok=True)
+                raise
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    try:
+        db.reset_workspace(workspace_id=wsid, backup=save, unlocked=zany_unlocked(request))
+    except (OSError, psycopg.errors.SerializationFailure):
+        raise HTTPException(
+            status_code=503, detail="Reset failed. The board was not cleared."
+        ) from None
     return {"reset": True, "at": stamp.isoformat(), "backup": str(backup)}
 
 
@@ -694,19 +753,19 @@ class PickedBody(BaseModel):
 
 
 @app.post("/api/presence/")
-def set_presence(body: PresenceBody, wsid: int = Depends(current_workspace_id)):
+def set_presence(request: Request, body: PresenceBody, wsid: int = Depends(current_workspace_id)):
     """Set whether a tracked student is present in the room, on this board.
     Persisted on tracked_student, so it's included in the CSV export."""
-    sid = _required(body.studentID, "studentID")
+    sid = _student_here(request, body.studentID)
     db.set_presence(sid, body.present, workspace_id=wsid)
     return {"studentID": sid, "present": body.present}
 
 
 @app.post("/api/picked/")
-def set_picked(body: PickedBody, wsid: int = Depends(current_workspace_id)):
+def set_picked(request: Request, body: PickedBody, wsid: int = Depends(current_workspace_id)):
     """Set whether a tracked student has been picked/interviewed this session, on
     this board. Persisted on tracked_student (with picked_at), so it's exported."""
-    sid = _required(body.studentID, "studentID")
+    sid = _student_here(request, body.studentID)
     db.set_picked(
         sid,
         body.picked,
@@ -764,19 +823,21 @@ class NoteBody(BaseModel):
 
 
 @app.post("/api/notes/")
-def add_note(body: NoteBody, wsid: int = Depends(current_workspace_id)):
+def add_note(request: Request, body: NoteBody, wsid: int = Depends(current_workspace_id)):
     """Record an observation for a learner on this board. trigger_id/trigger_type
     tie it to the alert it was written from; omit both for a free-standing note.
     Persisted on the note table, so it's included in the CSV export."""
-    sid = _required(body.studentID, "studentID")
+    sid = _student_here(request, body.studentID)
     text = _required(body.text, "text")
     return db.add_note(sid, text, body.trigger_id, body.trigger_type, workspace_id=wsid)
 
 
 @app.get("/api/notes/")
-def list_notes(studentID: str | None = None, wsid: int = Depends(current_workspace_id)):
+def list_notes(
+    request: Request, studentID: str | None = None, wsid: int = Depends(current_workspace_id)
+):
     """This board's notes for a learner, in chronological order."""
-    sid = _required(studentID, "studentID")
+    sid = _student_here(request, studentID)
     notes = db.list_notes(sid, workspace_id=wsid)
     return {"notes": notes, "count": len(notes)}
 

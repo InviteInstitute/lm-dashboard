@@ -98,8 +98,18 @@ def backfill_student(student_id, since=None):
     return sum(_persist(zany._event(*row)) for row in rows)
 
 
+def remove_withdrawn():
+    """Catch missed deletion notices even on paused boards, without reading program content."""
+    with db.write_txn() as con:
+        affected = db.missing_zany_students(con)
+    for sid in affected:
+        db.forget_student(sid)
+        workers.evict(sid)
+
+
 def reconcile(tracked, since):
-    """Recover late commits for active ZANY students within this session only."""
+    """Clear stale mirrors and recover late commits for active students in this session."""
+    remove_withdrawn()
     active = {sid for sid in tracked if zany.is_zany(sid)}
     if not active:
         return 0

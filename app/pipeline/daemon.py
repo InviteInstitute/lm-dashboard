@@ -94,7 +94,7 @@ def main():
     if zany.enabled():
         db.forget_all_zany()
         zcursor = zany_source.get_cursor()
-        listener = zany.Listener()
+        listener = zany.Listener(on_listen=zany_source.remove_withdrawn)
         log.info("ZANY source on")
 
     def pause(seconds):

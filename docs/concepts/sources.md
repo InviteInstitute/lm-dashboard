@@ -31,7 +31,11 @@ The daemon fetches program records only for students on live boards. The cursor 
 
 When INVITE's ATLAS deletes study records, `zany_forgotten` tells the daemon to discard the participant's local events and derived data.
 It reloads remaining records for tracked students within the session window.
-Startup also clears and rebuilds the ZANY copy to catch missed deletions.
+Startup clears and rebuilds the ZANY copy. After each connection, the listener subscribes before
+checking the local event keys against INVITE's ATLAS. This catches withdrawals missed during
+a disconnect, even on a paused board. A failed check leaves the local copy intact for another attempt.
+A confirmed deletion clears the affected participant's program records and derived results.
+The next active poll rebuilds them from the records INVITE's ATLAS still has.
 The board retains the roster, presence, picks and notes.
 
 ## The research login
@@ -55,3 +59,5 @@ Use **Listening to** beside **Students**. The board saves the selection with
 Returning to a source restores its roster. On a study board, **Track everyone in** adds participants who have program records.
 
 The [export and reset actions](../guides/using-the-dashboard.md#export) cover the board across sources.
+If the board contains study data, those actions and the outbox list require a current research login
+even after switching to Reflecks. Opening a student or changing their status uses the selected source.

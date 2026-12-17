@@ -32,12 +32,16 @@ const CohortDashboard = () => {
   const [selected, setSelected] = React.useState(null); // the student whose sheet is open
   const [theme, toggleTheme] = useTheme();
   const toast = useToasts();
-  const safeWrite = useSafeWrite(toast.notify, board.streaming);
   const sheet = useStudentDetail(selected, board.visible, states, triggers);
   const sources = useBoardSource(toast.notify, () => {
     setSelected(null);
     board.reload();
   });
+  const safeWrite = useSafeWrite(
+    toast.notify,
+    board.streaming,
+    sources.current.startsWith("zany:"),
+  );
   const [resetOpen, setResetOpen] = React.useState(false);
 
   // The most recent casing of a handle (the feeds carry the canonical ID).
@@ -234,8 +238,15 @@ const CohortDashboard = () => {
         res.headers["content-disposition"]?.match(/filename="(.+)"/)?.[1] ||
         "lm-dashboard_export.zip";
       triggerDownload(res.data, name);
-    } catch {
-      toast.notify("error", "Export failed", "Nothing was downloaded. Try again.");
+    } catch (err) {
+      if (err.response?.data?.detail === "zany_locked") return;
+      toast.notify(
+        "error",
+        "Export failed",
+        err.response?.status === 503
+          ? "ATLAS could not confirm the study records. Wait for the dashboard to sync and try again."
+          : "Nothing was downloaded. Try again.",
+      );
     }
   };
 
@@ -248,8 +259,15 @@ const CohortDashboard = () => {
       toast.clear();
       board.reload();
       toast.notify("success", "Board reset", `Backup saved to ${data.backup || "exports/"}`);
-    } catch {
-      toast.notify("error", "Reset failed", "Nothing was cleared.");
+    } catch (err) {
+      if (err.response?.data?.detail === "zany_locked") return;
+      toast.notify(
+        "error",
+        "Reset failed",
+        err.response?.status === 503
+          ? "The board could not be backed up. Wait for it to sync and try again."
+          : "Check the board before trying again.",
+      );
       board.refetch();
     }
   };

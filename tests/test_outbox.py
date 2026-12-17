@@ -45,3 +45,32 @@ def test_export_includes_the_outbox():
     db.record_outbox("note on cobra3", json.dumps({"text": "keep me"}), "timeout")
     z = zipfile.ZipFile(io.BytesIO(db.export_zip_bytes()))
     assert "keep me" in z.read("outbox.csv").decode()  # a parked input reaches the export
+
+
+def test_replayed_receipt_is_bound_to_one_board_and_unchanged_input(client):
+    import uuid
+
+    key = str(uuid.uuid4())
+    body = {"op": "write note", "request_id": key, "payload": {"text": "original"}}
+    for _ in range(2):
+        assert client.post("/api/outbox/", json=body).json() == {"stored": True, "request_id": key}
+    changed = {**body, "payload": {"text": "newer"}}
+    assert client.post("/api/outbox/", json=changed).status_code == 409
+    assert client.get("/api/outbox/").json()["count"] == 1
+    assert json.loads(db.list_outbox()[0]["payload"]) == body["payload"]
+    assert (
+        client.post("/api/outbox/", json=changed, headers={"X-Board-Id": "other"}).status_code
+        == 200
+    )
+
+
+def test_reset_keeps_a_note_arriving_during_the_backup():
+    db.add_note("s1", "before")
+
+    def save(data):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert b"before" in archive.read("note.csv")
+        db.add_note("s1", "during")
+
+    db.reset_workspace(backup=save)
+    assert [r["text"] for r in db.list_notes("s1")] == ["during"]

@@ -13,6 +13,11 @@ description: Run pytest on a disposable database and Vitest on a mock API.
 | Backend | Schema upgrades, board isolation, exports, reset, access, source polling, workers, program comparisons, alerts, switches, episodes, goal evidence, API routes, streaming and failed writes |
 | Frontend | Time and status helpers, cards, alerts, notes, student sheets, study selection, toggles, retries and failed writes against a mock API |
 
+The study tests simulate a withdrawal during a listener outage and a connection failure midway
+through an archive check. The reset tests exercise two boards at the same instant, a failed disk
+write and a note that arrives during the backup. The browser tests check that failed inputs stay
+on the device until a matching receipt arrives.
+
 ## Backend (pytest)
 
 !!! warning "Use a disposable PostgreSQL database"

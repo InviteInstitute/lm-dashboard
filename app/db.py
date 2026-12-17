@@ -22,9 +22,10 @@ import zipfile
 from datetime import UTC, datetime
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg_pool import ConnectionPool
 
+from app import zany
 from app.config import DATABASE_URL
 
 
@@ -172,6 +173,7 @@ _NATIVE_TYPES = """DO $mig$ BEGIN
             ALTER COLUMN acknowledged TYPE boolean USING acknowledged <> 0,
             ALTER COLUMN acknowledged SET DEFAULT false;
         ALTER TABLE outbox
+            ALTER COLUMN requires_zany TYPE boolean USING requires_zany::int <> 0,
             ALTER COLUMN created_at TYPE timestamptz USING NULLIF(created_at, '')::timestamptz;
         UPDATE workspace_setting SET value = to_char(
             value::timestamp, 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"'
@@ -343,6 +345,10 @@ _SCHEMA = [
         error TEXT,                        -- what the failure looked like client-side
         created_at TIMESTAMPTZ NOT NULL
     )""",
+    # Existing failed inputs have no reliable source label. Preserve them.
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS requires_zany BOOLEAN",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS request_id UUID",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_request ON outbox(workspace_id, request_id)",
     _NATIVE_TYPES,
     # Per-channel change counters for the SSE stream. bump_rev() upserts a
     # channel's row whenever its source table changes, so data_fingerprint()
@@ -534,6 +540,7 @@ def data_fingerprint():
     return {r["channel"]: str(r["rev"]) for r in _query("SELECT channel, rev FROM channel_rev")}
 
 
+ZANY_LIKE = "zany:%"
 RESET_AT_KEY = "reset_at"
 
 
@@ -544,15 +551,74 @@ def reset_since(workspace_id=None):
     return datetime.fromisoformat(value) if value else None
 
 
-def reset_workspace(workspace_id=None):
+class ResearchLoginRequired(Exception):
+    """A board-wide operation includes study data from a current or previous selection."""
+
+
+class StudySnapshotUnavailable(Exception):
+    """ATLAS could not confirm every mirrored event in this archive."""
+
+
+def missing_zany_students(con, workspace_id=None):
+    """Read local keys in bounded pages. A failed check must never be treated as a deletion."""
+    sql = "SELECT lower(studentID), event_time, zany_seq FROM vex_log WHERE zany_seq IS NOT NULL"
+    params = ()
+    if workspace_id is not None:
+        sql += (
+            " AND lower(studentID) IN (SELECT studentID FROM tracked_student WHERE workspace_id=%s)"
+        )
+        params = (workspace_id,)
+    missing = set()
+    with con.cursor(name="mirror_keys", row_factory=tuple_row) as keys:
+        keys.execute(sql, params)
+        page = keys.fetchmany(zany.PAGE)
+        if not page:
+            return missing
+        if not zany.enabled():
+            raise psycopg.OperationalError("Study store unavailable")
+        with zany.connect() as source:
+            source.execute("SET statement_timeout = '5s'")
+            while page:
+                missing.update(zany.missing_owners(source, page))
+                page = keys.fetchmany(zany.PAGE)
+    return missing
+
+
+def _check_research_login(con, wsid, unlocked):
+    # Archives, resets and the failed-input list cover ALL sources on the board.
+    # Check the same database snapshot as the read, including untracked students' notes.
+    if unlocked:
+        return
+    protected = con.execute(
+        """
+        SELECT EXISTS (
+          SELECT FROM tracked_student WHERE workspace_id=%(ws)s AND studentID LIKE %(prefix)s
+          UNION ALL SELECT FROM note WHERE workspace_id=%(ws)s AND studentID LIKE %(prefix)s
+          UNION ALL SELECT FROM pick_event WHERE workspace_id=%(ws)s AND studentID LIKE %(prefix)s
+          UNION ALL SELECT FROM trigger_ack a JOIN trigger_event t ON t.id=a.trigger_id
+            WHERE a.workspace_id=%(ws)s AND t.studentID LIKE %(prefix)s
+          UNION ALL SELECT FROM outbox WHERE workspace_id=%(ws)s
+            AND coalesce(requires_zany, %(enabled)s OR lower(concat(op,payload,error)) LIKE %(marker)s)
+        ) AS protected
+        """,
+        {"ws": wsid, "prefix": ZANY_LIKE, "marker": "%zany:%", "enabled": zany.enabled()},
+    ).fetchone()
+    if protected["protected"]:
+        raise ResearchLoginRequired
+
+
+def reset_workspace(workspace_id=None, *, backup=None, unlocked=False):
     """Clear one workspace's researcher-owned state for a fresh session: its
     notes, pick history + picked flags, and trigger acks. Spared: the roster
     itself and presence, and the SHARED per-student mirror + derived state
-    (vex_log, student_state, trigger_event), which other boards depend on and
-    which this board just re-derives its view from. The /api/reset/ endpoint
-    saves an export zip before calling this."""
+    (vex_log, student_state, trigger_event). Archive and delete the same snapshot
+    so concurrent notes cannot be deleted without making the backup."""
     wsid = _ws(workspace_id)
     with write_txn() as con:
+        con.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        _check_research_login(con, wsid, unlocked)
+        if backup is not None:
+            backup(_archive(con, wsid))
         con.execute("DELETE FROM note WHERE workspace_id = %s", (wsid,))
         con.execute("DELETE FROM pick_event WHERE workspace_id = %s", (wsid,))
         con.execute("DELETE FROM trigger_ack WHERE workspace_id = %s", (wsid,))
@@ -646,14 +712,28 @@ def _cursor_csv(cur):
     return buf.getvalue()
 
 
-def export_zip_bytes(workspace_id=None):
-    """An in-memory zip of one CSV per table, scoped to the workspace. Purely a
-    read. The Export button streams it, and a reset saves it before it clears."""
+def _archive(con, wsid):
     buf = io.BytesIO()
-    with _get_pool().connection() as con, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for table, (sql, params) in _workspace_export_queries(_ws(workspace_id)).items():
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for table, (sql, params) in _workspace_export_queries(wsid).items():
             z.writestr(f"{table}.csv", _cursor_csv(con.execute(sql, params)))
+    # A disconnect can hide an ATLAS withdrawal until the listener reconnects.
+    # Check the exact snapshot before releasing it, including on paused boards.
+    try:
+        if missing_zany_students(con, wsid):
+            raise StudySnapshotUnavailable
+    except psycopg.Error:
+        raise StudySnapshotUnavailable from None
     return buf.getvalue()
+
+
+def export_zip_bytes(workspace_id=None, *, unlocked=False):
+    """Return a consistent snapshot of one board across all its sources."""
+    wsid = _ws(workspace_id)
+    with write_txn() as con:
+        con.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        _check_research_login(con, wsid, unlocked)
+        return _archive(con, wsid)
 
 
 # --------------------------------------------------------------------------
@@ -776,6 +856,16 @@ def trigger_history(sid, limit=100, workspace_id=None, since=None):
         (*params, limit),
     )
     return [_trigger_row(r) for r in rows]
+
+
+def event_owner(event_id, workspace_id, *, switch):
+    table = "switch_event" if switch else "trigger_event"
+    rows = _query(
+        f"SELECT e.studentID FROM {table} e JOIN tracked_student t ON t.studentID=lower(e.studentID)"
+        " WHERE t.workspace_id=%s AND e.id=%s",
+        (workspace_id, event_id),
+    )
+    return rows[0]["studentid"] if rows else None
 
 
 def ack_by_id(tid, workspace_id=None):
@@ -933,24 +1023,43 @@ def record_switch(student_id, kind, from_value, to_value):
     )
 
 
-def record_outbox(op, payload, error, workspace_id=None):
-    """Park a researcher input whose primary write failed, verbatim, so it can
-    be replayed by hand later. `payload` is the original request body (already a
-    JSON string, or None)."""
-    _execute(
-        "INSERT INTO outbox (workspace_id, op, payload, error, created_at) VALUES (%s, %s, %s, %s, %s)",
-        (_ws(workspace_id), op, payload, error, now()),
+def record_outbox(op, payload, error, workspace_id=None, *, requires_zany=False, request_id=None):
+    """A replay can only confirm the same input on the same board. Never downgrade its privacy."""
+    return (
+        _execute(
+            """
+        INSERT INTO outbox (workspace_id, op, payload, error, created_at, requires_zany, request_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (workspace_id, request_id) DO UPDATE
+        SET requires_zany = outbox.requires_zany OR excluded.requires_zany
+        WHERE outbox.op = excluded.op AND outbox.payload IS NOT DISTINCT FROM excluded.payload
+          AND outbox.error IS NOT DISTINCT FROM excluded.error
+        """,
+            (
+                _ws(workspace_id),
+                op,
+                payload,
+                error,
+                now(),
+                requires_zany or "zany:" in f"{op} {payload} {error}".lower(),
+                request_id,
+            ),
+        )
+        == 1
     )
 
 
-def list_outbox(limit=200, workspace_id=None):
+def list_outbox(limit=200, workspace_id=None, *, unlocked=False):
     """A workspace's parked failed inputs, newest first."""
-    rows = _query(
-        "SELECT id, op, payload, error, created_at FROM outbox "
-        "WHERE workspace_id = %s ORDER BY id DESC LIMIT %s",
-        (_ws(workspace_id), limit),
-    )
-    return [dict(r) for r in rows]
+    wsid = _ws(workspace_id)
+    with write_txn() as con:
+        con.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        _check_research_login(con, wsid, unlocked)
+        return con.execute(
+            "SELECT id, op, payload, error, created_at FROM outbox "
+            "WHERE workspace_id = %s ORDER BY id DESC LIMIT %s",
+            (wsid, limit),
+        ).fetchall()
 
 
 def list_switches(limit=100, unacked_only=False, workspace_id=None, since=None):
@@ -1066,9 +1175,6 @@ def forget_student(sid):
     with write_txn() as con:
         _purge_student(con, sid)
         con.execute("UPDATE tracked_student SET backfilled = false WHERE studentID = %s", (sid,))
-
-
-ZANY_LIKE = "zany:%"  # a parameter, as a literal % in a query with parameters must be %%
 
 
 def forget_all_zany():

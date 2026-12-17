@@ -22,6 +22,8 @@ export function boardId() {
   return id;
 }
 
+export const BOARD_ID = boardId();
+
 const api = axios.create({
   baseURL: API_URL,
   // withCredentials sends the ts_verified cookie the Turnstile gate sets, on
@@ -29,7 +31,7 @@ const api = axios.create({
   withCredentials: true,
   headers: {
     "Content-Type": "application/json",
-    "X-Board-Id": boardId(), // per-browser board isolation
+    "X-Board-Id": BOARD_ID, // per-browser board isolation
   },
 });
 
@@ -40,7 +42,16 @@ const api = axios.create({
 // needing its own 403 handling.
 api.interceptors.response.use(
   (r) => r,
-  (err) => {
+  async (err) => {
+    // Export asks for a Blob. An expired login still comes back as a JSON error.
+    const response = err.response;
+    if (response?.status === 403 && response.data instanceof Blob) {
+      try {
+        response.data = JSON.parse(await response.data.text());
+      } catch {
+        // Preserve the original error if a proxy sent a non-JSON response.
+      }
+    }
     if (err.response?.status === 403 && err.response?.data?.error === "turnstile_required") {
       window.dispatchEvent(new CustomEvent("turnstile:required"));
     }

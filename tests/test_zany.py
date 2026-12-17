@@ -292,3 +292,151 @@ def test_a_failed_storage_write_does_not_advance_the_running_cursor(monkeypatch)
             zany_source.drain(cursor, {sid})
     assert cursor.last_event_time is None
     assert zany_source.drain(cursor, {sid}) == 1
+
+
+def mixed_board(client):
+    keep("R01", 1)
+    sid = db.canon_id(zany.key(STUDY, "R01"))
+    unlock(client)
+    assert client.post("/api/source/", json={"source": f"zany:{STUDY}"}).status_code == 200
+    assert client.post("/api/tracked/", json={"studentID": "R01"}).status_code == 200
+    assert zany_source.backfill_student(sid) == 1
+    workers.get_worker(sid).recompute_and_write()
+    db.add_note(sid, "Synthetic observation")
+    assert client.post("/api/source/", json={"source": "reflecks"}).status_code == 200
+    client.cookies.delete(UNLOCK_COOKIE)
+    assert client.get("/api/tracked/").json()["count"] == 0
+    return sid
+
+
+def test_mixed_board_export_and_reset_require_the_research_login(client, tmp_path):
+    sid = mixed_board(client)
+    for endpoint in ("/api/export/", "/api/reset/"):
+        r = client.post(endpoint)
+        assert r.status_code == 403 and r.json()["detail"] == "zany_locked"
+    assert db.list_notes(sid) and not (tmp_path / "exports").exists()
+    unlock(client)
+    assert client.post("/api/export/").status_code == 200
+    assert client.post("/api/reset/").status_code == 200
+
+
+def test_switching_source_keeps_study_work_off_the_reflecks_board(client):
+    sid = mixed_board(client)
+    assert client.get(f"/api/student_states/{sid}/").status_code == 404
+    for endpoint in ("/api/notes/", "/api/triggers/history/"):
+        assert client.get(endpoint, params={"studentID": sid}).status_code == 404
+    for endpoint in ("tracked", "presence", "picked", "notes"):
+        body = {"studentID": sid, "text": "Other", "present": True, "picked": True, "remove": True}
+        assert client.post(f"/api/{endpoint}/", json=body).status_code == 404
+    assert db.list_notes(sid)[0]["text"] == "Synthetic observation"
+    assert db.tracked_list()[0]["studentID"] == sid
+
+
+def test_study_outbox_requires_unlock_even_after_untracking(client):
+    keep("R01", 1)
+    unlock(client)
+    client.post("/api/source/", json={"source": f"zany:{STUDY}"})
+    assert (
+        client.post("/api/outbox/", json={"op": "write", "payload": {"text": "test"}}).status_code
+        == 200
+    )
+    client.post("/api/source/", json={"source": "reflecks"})
+    client.cookies.delete(UNLOCK_COOKIE)
+    assert client.get("/api/outbox/").status_code == 403
+    assert client.post("/api/export/").status_code == 403
+    unlock(client)
+    assert client.get("/api/outbox/").json()["count"] == 1
+
+
+def test_missed_withdrawal_blocks_archive_then_only_the_affected_mirror_is_rebuilt(client):
+    since = db.now() - timedelta(seconds=1)
+    sid = mixed_board(client)
+    unlock(client)
+    keep("R02", 2)
+    other = db.canon_id(zany.key(STUDY, "R02"))
+    db.tracked_add(other)
+    assert zany_source.backfill_student(other) == 1
+    workers.get_worker(other).recompute_and_write()
+    for key in (sid, other):
+        db.mark_backfilled(key)
+    with zany.connect() as con, con.transaction():
+        con.execute("DELETE FROM log_record WHERE research_participant = 'RP-R01'")
+        con.execute(
+            "SELECT pg_notify(%s, %s)",
+            (zany.FORGOTTEN, json.dumps({"study": STUDY, "participant": "R01"})),
+        )
+    for endpoint in ("/api/export/", "/api/reset/"):
+        assert client.post(endpoint).status_code == 503
+    assert db.list_notes(sid)
+    zany_source.reconcile({sid, other}, since)
+    assert db._query("SELECT count(*) AS n FROM message")[0]["n"] == 1
+    assert [r["studentID"] for r in db.list_student_states()] == [other]
+    assert sid not in workers._workers
+    assert {r["studentID"]: r["backfilled"] for r in db.tracked_list()} == {sid: False, other: True}
+    assert client.post("/api/export/").status_code == 200
+    assert db.list_notes(sid)
+
+
+def test_listener_catches_deletion_while_paused_and_reloads_only_surviving_rows():
+    sid = db.canon_id(zany.key(STUDY, "R01"))
+    db.tracked_add(sid)
+    db.set_workspace_setting(db.default_workspace_id(), "polling_enabled", "0")
+    removed = keep("R01", 1)
+    retained = keep("R01", 2)
+    assert zany_source.backfill_student(sid) == 2
+    db.mark_backfilled(sid)
+    listener = zany.Listener(on_listen=zany_source.remove_withdrawn)
+    try:
+        assert listener.wait(0.02) == []
+        assert db.tracked_list()[0]["backfilled"] is True
+        listener.con.close()
+        with zany.connect() as con:
+            con.execute("DELETE FROM log_record WHERE seq=%s", (removed,))
+        listener.wait(0.02)
+        listener.wait(0.02)
+        assert listener.con and not listener.con.closed
+        assert db.tracked_list()[0]["backfilled"] is False
+        assert not db._query("SELECT id FROM vex_log")
+        assert zany_source.backfill_student(sid) == 1
+        assert db.zany_sequences([removed, retained]) == {retained}
+    finally:
+        if listener.con:
+            listener.con.close()
+
+
+def test_incomplete_check_neither_purges_nor_releases_records(client, monkeypatch):
+    mixed_board(client)
+    unlock(client)
+    keep("R02", 2)
+    sid = db.canon_id(zany.key(STUDY, "R02"))
+    db.tracked_add(sid)
+    zany_source.backfill_student(sid)
+    monkeypatch.setattr(zany, "PAGE", 1)
+    pages = 0
+
+    def interrupted(con, rows):
+        nonlocal pages
+        pages += 1
+        if pages % 2 == 0:
+            raise psycopg.OperationalError("interrupted")
+        return {rows[0][0]}
+
+    monkeypatch.setattr(zany, "missing_owners", interrupted)
+    with pytest.raises(psycopg.OperationalError):
+        zany_source.remove_withdrawn()
+    assert client.post("/api/export/").status_code == 503
+    assert client.post("/api/reset/").status_code == 503
+    assert db._query("SELECT count(*) AS n FROM vex_log")[0]["n"] == 2
+    assert db.reset_since() is None
+
+
+def test_protected_note_remains_private_when_the_last_study_student_is_untracked(client):
+    sid = mixed_board(client)
+    db.tracked_remove(sid)
+    assert client.post("/api/export/").status_code == 403
+    assert client.post("/api/reset/").status_code == 403
+    assert db.list_notes(sid)
+    unlock(client)
+    result = client.post("/api/export/")
+    assert result.status_code == 200
+    assert "no-store" in result.headers["Cache-Control"]

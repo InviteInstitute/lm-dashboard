@@ -671,7 +671,12 @@ def _workspace_export_queries(workspace_id):
     )
     return {
         "tracked_student": ("SELECT * FROM tracked_student WHERE workspace_id = %s", (ws,)),
-        "note": ("SELECT * FROM note WHERE workspace_id = %s", (ws,)),
+        # Keep the single-line display column for existing analysis scripts.
+        # Reset deletes the originals, so also include the exact saved text.
+        "note": (
+            "SELECT n.*, to_json(n.text)::text AS text_json FROM note n WHERE workspace_id = %s",
+            (ws,),
+        ),
         "pick_event": ("SELECT * FROM pick_event WHERE workspace_id = %s", (ws,)),
         "trigger_ack": ("SELECT * FROM trigger_ack WHERE workspace_id = %s", (ws,)),
         "outbox": ("SELECT * FROM outbox WHERE workspace_id = %s", (ws,)),

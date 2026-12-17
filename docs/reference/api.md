@@ -408,6 +408,8 @@ On deployments with a study connection, the same rule protects older entries wit
 Downloads a ZIP of ten CSV files for **all sources on this board**.
 It includes roster, notes, picks, trigger dismissals, outbox, states, alerts, switches, goal profiles and program events.
 It can include activity from before reset. It contains no Engineering Notebook export.
+The `text` column in `note.csv` flattens line breaks. Read the CSV first, then
+decode the `text_json` field with a JSON parser for the exact saved note.
 Before releasing the snapshot the API checks each mirrored study event against INVITE's ATLAS
 by study, participant, store time and sequence number. If the check fails, export and reset
 return `503`. Neither operation removes records in response to an unavailable store.

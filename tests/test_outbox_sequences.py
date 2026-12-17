@@ -23,7 +23,7 @@ from app.main import UNLOCK_COOKIE, _unlock_signer
 from app.turnstile import sign_cookie
 
 board_ids = st.integers(0, 1)
-texts = st.sampled_from(["left", 'turn, "right"', "Δ"])
+texts = st.sampled_from(["left", 'turn, "right"', "Δ", "up\r\n\n  down", "left\rright"])
 
 
 def test_board_histories(client, tmp_path):
@@ -100,6 +100,7 @@ def test_board_histories(client, tmp_path):
                 return
             assert response.status_code == 200
             assert response.json()["request_id"] == key
+            assert response.json()["saved"] is True
             notes[key] = text
 
         def check_csv(self, board, archive):
@@ -111,7 +112,7 @@ def test_board_histories(client, tmp_path):
             assert {
                 r["request_id"]: json.loads(r["payload"])["text"] for r in parked
             } == self.stored[board]
-            assert Counter(r["text"] for r in rows("note.csv")) == Counter(
+            assert Counter(json.loads(r["text_json"]) for r in rows("note.csv")) == Counter(
                 self.notes[board].values()
             )
 

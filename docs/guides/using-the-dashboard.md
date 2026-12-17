@@ -121,6 +121,9 @@ Open a card or alert to see the full timelines since reset. Press Escape, click 
 **Export** downloads `lm-dashboard_export_<timestamp>.zip` without changing the board.
 Its CSV files include the board's roster, notes, picks, dismissals and outbox, plus tracked events, state, alerts, goal evidence and switches.
 
+In `note.csv`, `text` shows each note on one line. Read `text_json` as a JSON string
+to recover the saved line breaks. The backup that Reset creates has the same columns.
+
 The archive covers all tracked sources and can include activity from before Reset.
 Handle it according to the study's data permissions. It contains no Engineering Notebook export.
 

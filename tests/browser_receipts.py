@@ -1,8 +1,12 @@
 """Run explicitly against the built SPA, a loopback API and the pytest database."""
 
+import csv
+import io
 import json
+import re
 import socket
 import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -251,3 +255,26 @@ def test_interim_and_recovery_receipts_cannot_confirm_a_note(board):
     expect(page.get_by_label("New note")).to_have_value(TEXT)
     assert len(attempts) == 3 and len(set(attempts)) == 1
     assert db.list_notes("fox", workspace) == []
+
+
+def test_reset_archive_preserves_line_breaks_in_notes(board, tmp_path):
+    page, workspace = board
+    text = 'A, "first"\n\n  B → C'
+    page.get_by_label("New note").fill(text)
+    page.get_by_role("button", name="Save Note").click()
+    expect(page.get_by_label("New note")).to_have_value("")
+    assert [r["text"] for r in db.list_notes("fox", workspace)] == [text]
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name=re.compile("^Reset:")).click()
+    with page.expect_response("**/api/reset/") as result:
+        page.get_by_role("button", name="Reset", exact=True).click()
+    assert result.value.ok
+    path = Path(result.value.json()["backup"])
+    assert path.parent == tmp_path / "exports"
+    assert db.list_notes("fox", workspace) == []
+    with zipfile.ZipFile(path) as archive:
+        raw = archive.read("note.csv").decode()
+        (row,) = csv.DictReader(io.StringIO(raw))
+        assert len(raw.splitlines()) == 2
+        assert row["text"] == text.replace("\n", " ")
+        assert json.loads(row["text_json"]) == text

@@ -58,9 +58,7 @@ A cursor stores the latest timestamp and highest source ID seen. The next read o
 Reflecks returns newest events first. The daemon gathers pages, keeps events for active students and sorts them by time and ID.
 It saves events before advancing the cursor. ZANY reads by `stored_at` and `seq`.
 
-Duplicate keys prevent a repeated row from counting twice. A failed ZANY poll keeps its previous cursor. Every five minutes during polling,
-the dashboard checks ATLAS sequence numbers for active students since the session cutoff.
-It reloads missing events and rebuilds the affected models. Reflecks events outside
+Duplicate keys prevent a repeated row from counting twice. A failed ZANY poll keeps its previous cursor. Every five minutes during polling, the dashboard checks ATLAS sequence numbers for active students since the session cutoff. It clears the local copy of participants whose records INVITE's ATLAS deleted, reloads missing events and rebuilds the affected models. Reflecks events outside
 the overlap can still be missed. Routine daemon logs omit student IDs, response text and error details.
 
 ## Rosters and backfill

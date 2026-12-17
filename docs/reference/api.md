@@ -15,6 +15,7 @@ Without it the API returns `403 {"error":"turnstile_required"}`. The static app 
 
 Send `X-Board-Id` on board requests. For `EventSource`, use `?board_id=`.
 Omitting both selects a shared default board. The grid and feed filter by the selected source.
+A request that names a student outside it returns `404`.
 [Export](#post-apiexport) and [reset](#post-apireset) cover the whole board.
 
 A ZANY study also requires [cross-study access](../concepts/sources.md#the-research-login).
@@ -159,7 +160,7 @@ The browser derives status from alerts. The grid omits the program and goal prof
 
 ## GET /api/student_states/{student_id}/
 
-Use the full `studentID` from the roster. A student outside the roster or without a state returns `404`.
+Use the full `studentID` from the roster. A student outside the roster, outside the selected source or without a state returns `404`.
 The detail response adds these fields to a card.
 
 ```json title="Example detail fields (abridged)"

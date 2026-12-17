@@ -74,7 +74,7 @@ export function useBoardSource(notify, onChanged) {
       });
       setZany((z) => ({ ...z, unlocked: true, studies: data.studies || [] }));
       setUnlock(null);
-      notify("success", "ZANY unlocked", "Pick a study from the source list.");
+      notify("success", "ZANY unlocked", "You can select a study or retry your last action.");
       if (source.startsWith(ZANY)) onChanged();
     } catch (err) {
       setUnlock(

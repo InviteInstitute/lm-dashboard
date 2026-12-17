@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, act, within } from "@testing-librar
 
 // Mock the shared axios instance so the component talks to canned data, not a
 // real server. Each GET resolves by URL; POSTs are spies we assert on.
-vi.mock("./api", () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("./api", () => ({ BOARD_ID: "test-board", default: { get: vi.fn(), post: vi.fn() } }));
 import api from "./api";
 import CohortDashboard from "./CohortDashboard.jsx";
 import { COMPACT_TAIL } from "./constants";
@@ -1098,6 +1098,8 @@ describe("CohortDashboard", () => {
     await waitFor(
       () =>
         expect(api.post).toHaveBeenCalledWith("/api/outbox/", {
+          request_id: expect.any(String),
+          requires_zany: false,
           op: "absent: alice",
           payload: { studentID: "alice", present: false },
           error: "Network Error",
@@ -1129,7 +1131,9 @@ describe("CohortDashboard", () => {
     fireEvent.click(await screen.findByText(/Present/));
     await waitFor(
       () => {
-        const q = JSON.parse(store.lmdOutbox || "[]");
+        const q = Object.keys(store)
+          .filter((k) => k.startsWith("lmdOutbox:test-board:"))
+          .map((k) => JSON.parse(store[k]));
         expect(q).toHaveLength(1);
         expect(q[0].op).toBe("absent: alice");
       },

@@ -64,11 +64,15 @@ The browser derives the card's status from the [alert feed](../reference/api.md#
 ## Saving a researcher's input
 
 For notes, roster edits, picks and dismissals, `useSafeWrite` retries after 250 and 500 milliseconds.
-If all attempts fail, **Not saved** names the action. The browser tries to record it in the
-[server outbox](../reference/api.md#post-apioutbox) or, if necessary, local storage.
+If all attempts fail, **Not saved** names the action. The browser tries to keep a copy in local
+storage and sends the failed input to the [server outbox](../reference/api.md#post-apioutbox).
+Each pending input has its own board and request ID. The browser removes the local copy only
+after the server confirms the same ID and the local entry still matches. Reconnecting retries
+outstanding entries. An outbox receipt confirms a record of the failed action. Check the board
+before repeating the action itself.
 
-Reconnecting forwards local records to the outbox. This records the request without applying it.
-Check the board before repeating an action. Blocked browser storage can prevent local recovery.
+Use the same browser profile on a trusted research device. A pending entry can contain the text
+of a note. Clearing or blocking storage can prevent recovery.
 
 [View the outbox](../reference/api.md#get-apioutbox) or [export the board](../guides/using-the-dashboard.md#export).
 Reset leaves the outbox intact.

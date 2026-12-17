@@ -85,7 +85,8 @@ IDs ignore case and show the most recent spelling. Dismissing a switch marks tha
 ## When a click doesn't save
 
 If **Not saved** appears, check the action before trying again.
-The board retries twice, then tries to keep the input in the server outbox or in browser storage while offline.
+The board retries twice. If the action still fails, the browser tries to keep the input
+until the server confirms it in the [outbox](../concepts/read-path.md#saving-a-researchers-input).
 Reconnecting forwards local entries to the outbox. An outbox entry records a failed action. It does not apply the change.
 
 ## Pause polling
@@ -117,10 +118,17 @@ Its CSV files include the board's roster, notes, picks, dismissals and outbox, p
 The archive covers all tracked sources and can include activity from before Reset.
 Handle it according to the study's data permissions. It contains no Engineering Notebook export.
 
+If any source on the board contains study data, sign in with the research login when prompted,
+then select **Export** again. Switching to VEXcode VR keeps this requirement.
+The Dashboard checks study event keys with INVITE's fork of ATLAS before releasing the ZIP.
+If the check fails, wait for the board to sync, then retry. A missing key can mean a participant withdrew.
+
 ## Reset
 
 Confirm **Reset** to start a new view of the board.
-The server first saves the same archive as Export to `exports/reset_<timestamp>.zip`.
+The server first saves the same archive as Export to `exports/reset_<timestamp>_<unique-id>.zip`.
+Each reset gets its own file. A failed access check, event check or backup stops the reset.
+A note added after the backup snapshot stays on the board.
 
 Reset clears notes, interview picks, pick history and trigger dismissals.
 The board filters runs, evidence, histories and switches by reset time. An open inactivity alert can remain visible.

@@ -53,7 +53,7 @@ def split(student_id):
 
 
 def connect():
-    return psycopg.connect(config.ZANY_LOG_DSN, autocommit=True)
+    return psycopg.connect(config.ZANY_LOG_DSN, autocommit=True, connect_timeout=5)
 
 
 def _event(seq, study, stored_at, record):
@@ -104,6 +104,24 @@ def event_keys(con, active, since):
             yield rows
 
 
+def missing_owners(con, rows):
+    """Check mirror keys against ATLAS's (study, stored_at, seq) index. No program leaves ATLAS."""
+    ids, times, seqs = zip(*rows, strict=True)
+    result = con.execute(
+        f"""
+        SELECT DISTINCT m.sid
+        FROM unnest(%s::text[], %s::timestamptz[], %s::bigint[]) AS m(sid, stamp, seq)
+        WHERE NOT EXISTS (
+          SELECT 1 FROM log_record r
+          WHERE r.research_study = upper(split_part(m.sid, ':', 2))
+            AND r.stored_at = m.stamp AND r.seq = m.seq AND {_STUDENT_KEY} = m.sid
+        )
+        """,
+        (list(ids), list(times), list(seqs)),
+    )
+    return {sid for (sid,) in result}
+
+
 def student_rows(con, student_id, since=None):
     """One ZANY student's rows, oldest first, optionally only those stored from `since` on.
     ponytail: matches the participant ID inside the record (no index on it); fine for a class,
@@ -152,12 +170,16 @@ def participants(study):
 class Listener:
     """A connection listening for INVITE's ATLAS's notifications; reconnects after a failure."""
 
-    def __init__(self):
+    def __init__(self, on_listen=None):
         self.con = None
+        self.on_listen = on_listen
 
     def _open(self):
         self.con = connect()
         self.con.execute(f"LISTEN {FORGOTTEN}")
+        # Subscribe first. Deletions during the catch-up query will still arrive here.
+        if self.on_listen:
+            self.on_listen()
 
     def wait(self, timeout):
         """Wait up to `timeout` seconds; return the notifications that arrived as

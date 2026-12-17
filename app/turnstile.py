@@ -72,4 +72,6 @@ class TurnstileGateMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         if not valid_signed(request.cookies.get(COOKIE_NAME)):
             return JSONResponse({"error": "turnstile_required"}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response

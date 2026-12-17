@@ -65,14 +65,13 @@ export const ResetModal = ({ open, onClose, onConfirm }) => (
     }}
   >
     <p>
-      Every student starts fresh on this board: runs, episodes, goal evidence, alerts, trigger
-      history and switches from before now are hidden, and your notes, picks and pick history are
-      cleared. A CSV backup, notes and picks included, is saved to exports/ first, so nothing is
-      lost.
+      Reset applies to every source on this board. It hides earlier activity, including runs, alerts
+      and goal evidence. It clears your notes, picks and dismissals after saving a ZIP backup in
+      exports/.
     </p>
     <p>
-      Students stay tracked and present or absent is kept. Other boards are not affected, and
-      production is untouched.
+      The roster, attendance and other boards stay the same. If this board includes ZANY data, you
+      may need to sign in again before resetting.
     </p>
   </Modal>
 );

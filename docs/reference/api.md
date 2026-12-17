@@ -362,6 +362,10 @@ The response contains the new note. Blank IDs or text return `400`.
 
 Record a [failed write](../concepts/read-path.md#saving-a-researchers-input) for inspection.
 The response `{"stored":true}` confirms storage only. The requested action still needs review.
+A client can send a UUID in `request_id`. The server echoes it in a successful receipt.
+Replaying the same request on the same board returns the receipt again. Changing the action,
+payload or error while reusing the ID returns `409`. Set `requires_zany` to true to preserve
+the research login requirement for a delayed study write.
 
 ```json title="Request"
 { "op": "note on demo3", "payload": { "studentID": "demo3", "text": "..." }, "error": "Network Error" }
@@ -370,7 +374,9 @@ The response `{"stored":true}` confirms storage only. The requested action still
 ## GET /api/outbox/
 
 Returns up to 200 failed writes for this board, newest first. The response stores `payload` as JSON text or `null`.
-Reset keeps these entries. Export includes them.
+Reset keeps these entries. Export includes them. The outbox list, export and reset return
+`403 zany_locked` if the board contains study data and the research login has expired.
+On deployments with a study connection, the same rule protects older entries with an unknown source.
 
 ```json title="Response"
 {
@@ -388,6 +394,9 @@ Reset keeps these entries. Export includes them.
 Downloads a ZIP of ten CSV files for **all sources on this board**.
 It includes roster, notes, picks, trigger dismissals, outbox, states, alerts, switches, goal profiles and program events.
 It can include activity from before reset. It contains no Engineering Notebook export.
+Before releasing the snapshot the API checks each mirrored study event against INVITE's ATLAS
+by study, participant, store time and sequence number. If the check fails, export and reset
+return `503`. Neither operation removes records in response to an unavailable store.
 
 ```http title="Response"
 200 OK
@@ -407,7 +416,7 @@ The roster, presence, outbox and shared student data remain.
 {
   "reset": true,
   "at": "2026-06-14T10:31:00+00:00",
-  "backup": "/app/exports/reset_2026-06-14_103100.zip"
+  "backup": "/app/exports/reset_2026-06-14_103100_78c6c9204bcc442fa0c19e19167a4c06.zip"
 }
 ```
 

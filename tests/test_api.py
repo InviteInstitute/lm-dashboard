@@ -259,3 +259,40 @@ def test_reset_backs_up_then_wipes(client, seed_state):
 
     with zipfile.ZipFile(r.json()["backup"]) as z:
         assert "keep me in the backup" in z.read("note.csv").decode()
+
+
+def test_simultaneous_board_resets_keep_both_archives(client, monkeypatch):
+    import zipfile
+
+    fixed = db.now()
+    monkeypatch.setattr(db, "now", lambda: fixed)
+    archives = []
+    for board in ("board1", "board2"):
+        headers = {"X-Board-Id": board}
+        r = client.post(
+            "/api/notes/", headers=headers, json={"studentID": "synthetic", "text": board}
+        )
+        assert r.status_code == 200
+        archives.append(client.post("/api/reset/", headers=headers).json()["backup"])
+    assert archives[0] != archives[1]
+    for path, own, other in [
+        (archives[0], b"board1", b"board2"),
+        (archives[1], b"board2", b"board1"),
+    ]:
+        with zipfile.ZipFile(path) as archive:
+            notes = archive.read("note.csv")
+            assert own in notes and other not in notes
+
+
+def test_reset_failure_cannot_clear_notes(client, monkeypatch):
+    import os
+
+    db.add_note("s1", "keep this")
+
+    def io_failure(fd):
+        raise OSError("synthetic disk error")
+
+    monkeypatch.setattr(os, "fsync", io_failure)
+    assert client.post("/api/reset/").status_code == 503
+    assert db.list_notes("s1")[0]["text"] == "keep this"
+    assert db.reset_since() is None

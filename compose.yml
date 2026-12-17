@@ -32,7 +32,8 @@ services:
   api:
     build: .
     restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    # nginx records status, timing and route categories. Raw URLs can contain learner IDs.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
     env_file: &env
       - .env.mirror
       # ZANY's study logs (app/zany.py): ZANY_LOG_DSN for the log store of INVITE's fork of ATLAS,

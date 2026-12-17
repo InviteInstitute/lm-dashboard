@@ -6,7 +6,7 @@ materialized (student_state, trigger_event) and handles the handful of small
 writes the dashboard needs: the tracked roster, acks, notes, presence/picked
 toggles, and the reset and polling control flags.
 
-    uvicorn app.main:app --port 8000 --reload
+    uvicorn app.main:app --port 8000 --no-access-log --reload
 """
 
 import asyncio

@@ -81,3 +81,9 @@ The API updates `viewer_last_seen` on each grid request, when the stream opens a
 
 Hiding the tab closes the stream. After the timeout, other active boards can still request events for shared students.
 [Pause polling](using-the-dashboard.md#pause-polling) stops requests from this board even while it remains open.
+
+## Request logs
+
+The server runs Uvicorn with [request logging off](https://uvicorn.dev/settings/).
+Student IDs and board keys can appear in request URLs. On the INVITE server, nginx keeps
+route categories, status and timing for troubleshooting. Uvicorn still reports service errors.

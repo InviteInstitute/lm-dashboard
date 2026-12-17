@@ -8,7 +8,7 @@ Use the [quickstart](../quickstart.md) to run the board. To change the code, ins
 
 ## Set up
 
-Use Python 3.12 and Node 20 to match CI. Clone the shared engine with the application.
+Use Python 3.12 and Node 24.24.0 to match CI. Clone the shared engine with the application.
 
 ```bash
 git clone --recurse-submodules https://github.com/InviteInstitute/lm-dashboard
@@ -77,7 +77,11 @@ The backend suite clears tables before each test.
 On pull requests and pushes to `main`, `.github/workflows/ci.yml` runs two jobs.
 
 - The backend checks `app`, `tests` and `scripts` with Ruff and runs pytest against PostgreSQL 18.
-- The frontend runs `npm ci`, checks formatting with Prettier, runs Vitest and builds for production.
+- The frontend installs the same locked dependencies as Docker, checks for high and critical advisories, checks formatting, runs Vitest and builds for production.
+
+The last frontend step prints SHA-256 checksums for the HTML, JavaScript and CSS. Compare them
+with the files in `/app/frontend/dist` in the running API container after a release.
+When updating Node, change the version in the CI job and both container images together.
 
 ## Deploying
 

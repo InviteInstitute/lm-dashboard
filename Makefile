@@ -17,7 +17,7 @@ help: ## List the available targets
 
 install: ## Install the backend (editable, dev extras) and frontend deps
 	pip install -e '.[dev]'
-	npm --prefix frontend install
+	npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
 
 dev: ## Start the local dev stack (api reload + Vite on :3000); Ctrl-C to stop
 	$(COMPOSE) up

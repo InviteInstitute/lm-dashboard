@@ -84,10 +84,16 @@ IDs ignore case and show the most recent spelling. Dismissing a switch marks tha
 
 ## When a click doesn't save
 
-If **Not saved** appears, check the action before trying again.
-The board retries twice. If the action still fails, the browser tries to keep the input
-until the server confirms it in the [outbox](../concepts/read-path.md#saving-a-researchers-input).
-Reconnecting forwards local entries to the outbox. An outbox entry records a failed action. It does not apply the change.
+If **Not saved** appears, leave the editor open. A reply can go missing after the
+server saves the change. Reconnect and check the board. You can retry the same
+unchanged draft in that editor without adding a second copy.
+
+Use a trusted research device. The browser tries to store a copy of each submitted
+note or pick before sending it. A pending copy can include the student ID and note text.
+If the tab closes, reopen the same board in the same browser profile. Reconnecting sends
+pending copies to the [outbox](../concepts/read-path.md#saving-a-researchers-input) for
+review. Compare the outbox with the board before reapplying anything. If storage is
+blocked or full and the server is unreachable, closing the editor can lose the draft.
 
 ## Pause polling
 
@@ -114,6 +120,9 @@ Open a card or alert to see the full timelines since reset. Press Escape, click 
 
 **Export** downloads `lm-dashboard_export_<timestamp>.zip` without changing the board.
 Its CSV files include the board's roster, notes, picks, dismissals and outbox, plus tracked events, state, alerts, goal evidence and switches.
+
+In `note.csv`, `text` shows each note on one line. Read `text_json` as a JSON string
+to recover the saved line breaks. The backup that Reset creates has the same columns.
 
 The archive covers all tracked sources and can include activity from before Reset.
 Handle it according to the study's data permissions. It contains no Engineering Notebook export.

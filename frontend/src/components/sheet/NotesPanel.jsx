@@ -1,19 +1,13 @@
 // The researcher's notes on one student: the composer first (it is why most
 // people open the sheet), then the saved notes, newest first.
-import React from "react";
+import { useNoteDraft } from "../../hooks/useNoteDraft";
 import { Button, ContainedList, ContainedListItem, TextArea } from "@carbon/react";
 import { triggerMeta } from "../../lib/status";
 import { fullTime, noteTime, parseTs } from "../../lib/time";
 import { Section } from "./Section";
 
 export const NotesPanel = ({ notes, onAdd }) => {
-  const [draft, setDraft] = React.useState("");
-  const save = () => {
-    const t = draft.trim();
-    if (!t) return;
-    onAdd(t);
-    setDraft("");
-  };
+  const { text: draft, edit: setDraft, saving, save } = useNoteDraft(onAdd);
   return (
     <Section
       title="Notes"
@@ -22,6 +16,7 @@ export const NotesPanel = ({ notes, onAdd }) => {
       <div className="sd-composer">
         <TextArea
           id="sd-new-note"
+          readOnly={saving}
           labelText="New note"
           hideLabel
           rows={4}
@@ -36,7 +31,7 @@ export const NotesPanel = ({ notes, onAdd }) => {
             }
           }}
         />
-        <Button size="sm" onClick={save} disabled={!draft.trim()}>
+        <Button size="sm" onClick={save} disabled={saving || !draft.trim()}>
           Save Note
         </Button>
       </div>

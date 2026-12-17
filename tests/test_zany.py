@@ -32,20 +32,18 @@ CREATE TABLE log_record (
 
 
 @pytest.fixture(autouse=True)
-def store(monkeypatch):
+def store(monkeypatch, study_store_url):
     """A fresh stand-in store for each test, and the app pointed at it."""
-    url = config.DATABASE_URL
-    with psycopg.connect(url, autocommit=True) as con:
-        con.execute("DROP SCHEMA IF EXISTS zany_store CASCADE")
-        con.execute("CREATE SCHEMA zany_store")
-        con.execute("SET search_path TO zany_store")
+    with psycopg.connect(study_store_url) as con:
         con.execute(LOG_RECORD)
-    sep = "&" if "?" in url else "?"
-    monkeypatch.setattr(config, "ZANY_LOG_DSN", f"{url}{sep}options=-csearch_path%3Dzany_store")
+    monkeypatch.setattr(config, "ZANY_LOG_DSN", study_store_url)
+    # The daemon reuses its connection across ticks, but a new test owns
+    # a different schema. Release the old connection before that schema goes.
+    monkeypatch.setattr(zany_source, "_con", None)
     _unlock_failures.clear()
     yield
-    with psycopg.connect(url, autocommit=True) as con:
-        con.execute("DROP SCHEMA zany_store CASCADE")
+    if zany_source._con is not None:
+        zany_source._con.close()
 
 
 def keep(pid, i, event="blockCreated", study=STUDY, code="DEMO", at=None):
@@ -66,6 +64,17 @@ def keep(pid, i, event="blockCreated", study=STUDY, code="DEMO", at=None):
             " RETURNING seq",
             (f"RP-{pid}", record["id"], study, event, json.dumps(record), at or datetime.now(UTC)),
         ).fetchone()[0]
+
+
+def test_each_database_connection_sees_only_its_own_temporary_schema():
+    with db.write_txn() as con, zany.connect() as source:
+        query = "SELECT current_schemas(false) AS schemas"
+        (dashboard,) = con.execute(query).fetchone()["schemas"]
+        (study,) = source.execute(query).fetchone()[0]
+        assert dashboard.startswith("dashboard_test_")
+        assert study.startswith("study_test_")
+        assert con.execute("SELECT to_regclass('log_record') AS t").fetchone()["t"] is None
+        assert source.execute("SELECT to_regclass('note')").fetchone()[0] is None
 
 
 def test_a_zany_student_has_an_id_no_reflecks_student_can_have():

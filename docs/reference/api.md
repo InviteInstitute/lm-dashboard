@@ -333,7 +333,8 @@ For an alert, use `intervention` with its ID and type.
 ```
 
 The response includes `studentID` and `picked`. The API updates `picked_at` and records a `pick_event`.
-A blank ID returns `400`.
+A blank ID returns `400`. Supply a [request ID](#retry-a-note-or-pick) to retry a pick
+without appending a second event or reversing a later change.
 
 ## GET /api/notes/
 
@@ -358,6 +359,18 @@ Send the ID and note text. The two trigger fields are optional.
 ```
 
 The response contains the new note. Blank IDs or text return `400`.
+
+### Retry a note or pick
+
+Include a fresh UUID in `request_id` when submitting a note or pick. The server adds
+`saved: true` and the same ID to its `200` response after commit. If the reply goes
+missing, repeat the original request on the same board with the same ID. A note keeps
+its original timestamp and ID. A repeated pick confirms the original request even if
+the current flag has changed.
+
+Reusing the ID with a different action, student or payload returns `409`. Reset reserves
+the ID and removes the reference to the archived action, so replay also returns `409`.
+Clients that omit `request_id` can still write, but each attempt counts as a new action.
 
 ## POST /api/outbox/
 
@@ -395,6 +408,8 @@ On deployments with a study connection, the same rule protects older entries wit
 Downloads a ZIP of ten CSV files for **all sources on this board**.
 It includes roster, notes, picks, trigger dismissals, outbox, states, alerts, switches, goal profiles and program events.
 It can include activity from before reset. It contains no Engineering Notebook export.
+The `text` column in `note.csv` flattens line breaks. Read the CSV first, then
+decode the `text_json` field with a JSON parser for the exact saved note.
 Before releasing the snapshot the API checks each mirrored study event against INVITE's ATLAS
 by study, participant, store time and sequence number. If the check fails, export and reset
 return `503`. Neither operation removes records in response to an unavailable store.

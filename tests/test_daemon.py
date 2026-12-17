@@ -246,3 +246,15 @@ def test_first_drain_starts_at_the_session_cutoff(patched_daemon):
     with pytest.raises(_StopLoop):
         daemon.main()
     assert asked and datetime.fromisoformat(asked[0]) >= started
+
+
+def test_fatal_error_omits_learner_data(monkeypatch, caplog):
+    def fail():
+        raise RuntimeError("synthetic-private-marker")
+
+    monkeypatch.setattr(daemon, "main", fail)
+    with pytest.raises(SystemExit) as stopped:
+        daemon.run()
+    assert stopped.value.code == 1
+    assert "RuntimeError" in caplog.text
+    assert "synthetic-private-marker" not in caplog.text

@@ -36,7 +36,7 @@ class ProdClient:
         try:
             return getattr(self.session, method)(f"{self.base}{path}", timeout=self.timeout, **kw)
         except httpx.HTTPError as e:
-            raise ProdClientError(f"prod unreachable: {e}") from e
+            raise ProdClientError(f"prod unreachable ({type(e).__name__})") from None
 
     # -- auth -------------------------------------------------------------
     def _authenticate(self):
@@ -62,7 +62,7 @@ class ProdClient:
             if resp.status_code != 401:
                 break
         if resp.status_code != 200:
-            raise ProdClientError(f"prod API {resp.status_code}: {resp.text[:120]}")
+            raise ProdClientError(f"prod API {resp.status_code}")
         return resp.json().get("results", [])
 
     def page_by_time(self, date_from_iso, limit, offset):

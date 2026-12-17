@@ -71,19 +71,37 @@ def _event(seq, study, stored_at, record):
     }
 
 
-def rows_since(con, studies, start, after=None, limit=PAGE):
+# The cursor covers the study, but only active students' programs can leave the store.
+_STUDENT_KEY = "lower('zany:' || research_study || ':' || (record->>'studentID'))"
+
+
+def rows_since(con, studies, start, after=None, limit=PAGE, *, active):
     """The rows of `studies` (INVITE's ATLAS's names, STUDY-0001) stored from `start` on, oldest first, by
     (stored_at, seq); `after` is the last (stored_at, seq) of the page before. Walks the store's
     index log_record_recent (research_study, stored_at, seq)."""
     sql = (
-        "SELECT seq, research_study, stored_at, record FROM log_record"
+        "SELECT seq, research_study, stored_at,"
+        f" CASE WHEN {_STUDENT_KEY} = ANY(%s) THEN record END FROM log_record"
         " WHERE research_study = ANY(%s) AND stored_at >= %s"
     )
-    params = [list(studies), start]
+    params = [list(active), list(studies), start]
     if after:
         sql += " AND (stored_at, seq) > (%s, %s)"
         params += list(after)
     return con.execute(sql + " ORDER BY stored_at, seq LIMIT %s", [*params, limit]).fetchall()
+
+
+def event_keys(con, active, since):
+    """Compare only keys. Never fetch programs or messages for this check."""
+    studies = {split(sid)[0].upper() for sid in active}
+    with con.transaction(), con.cursor(name="zany_keys") as cur:
+        cur.execute(
+            f"SELECT seq, {_STUDENT_KEY} FROM log_record WHERE research_study = ANY(%s)"
+            f" AND stored_at >= %s AND {_STUDENT_KEY} = ANY(%s)",
+            (list(studies), since, list(active)),
+        )
+        while rows := cur.fetchmany(PAGE):
+            yield rows
 
 
 def student_rows(con, student_id, since=None):
@@ -152,7 +170,7 @@ class Listener:
                 got += list(self.con.notifies(timeout=0.01))
             return [(n.channel, json.loads(n.payload)) for n in got]
         except (psycopg.Error, ValueError) as e:
-            log.warning("ZANY listener: %s; reconnecting", e)
+            log.warning("ZANY listener: %s; reconnecting", type(e).__name__)
             if self.con is not None:
                 self.con.close()
             self.con = None
@@ -178,7 +196,7 @@ def researcher_login(email, password):
             finally:
                 s.post("/api/method/logout")
     except httpx.HTTPError as e:
-        log.warning("INVITE's ATLAS login check failed: %s", e)
+        log.warning("INVITE's ATLAS login check failed: %s", type(e).__name__)
         raise LoginFailed("INVITE's ATLAS didn't answer. Try again in a minute.") from e
     if not researcher:
         raise LoginFailed("That login isn't a researcher's.")

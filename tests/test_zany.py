@@ -79,6 +79,9 @@ def test_drain_stores_and_routes_only_tracked_students_and_passes_every_row():
     keep("R01", 0)
     keep("R02", 1)
     last = keep("R01", 2, "runProject")
+    with zany.connect() as con:
+        rows = zany.rows_since(con, {STUDY}, datetime.min.replace(tzinfo=UTC), active={r01})
+    assert [row[-1] is not None for row in rows] == [True, False, True]
     cursor = zany_source.get_cursor()
     assert zany_source.drain(cursor, {r01}) == 2
     assert cursor.last_source_id == last  # past R02's row too
@@ -256,3 +259,36 @@ def test_unlock_needs_the_store_connected(client, monkeypatch):
     monkeypatch.setattr(config, "ZANY_LOG_DSN", None)
     assert client.get("/api/zany/").json()["enabled"] is False
     assert client.post("/api/zany/unlock/", json={"email": "a", "password": "b"}).status_code == 404
+
+
+def test_reconcile_recovers_late_events_once_for_active_students_only():
+    sid = db.canon_id(zany.key(STUDY, "R01"))
+    now = datetime.now(UTC)
+    since = now - timedelta(minutes=1)
+    keep("R01", 1, at=now)
+    cursor = zany_source.get_cursor()
+    assert zany_source.drain(cursor, {sid}, since) == 1
+    late = now - timedelta(seconds=15)
+    keep("R01", 2, at=late)
+    keep("R01", 3, at=since - timedelta(seconds=1))
+    keep("R02", 4, at=late)
+    assert zany_source.drain(cursor, {sid}, since) == 0
+    assert zany_source.reconcile({sid}, since) == 1
+    assert zany_source.reconcile({sid}, since) == 0
+    assert len(db._query("SELECT zany_seq FROM vex_log")) == 2
+
+
+def test_a_failed_storage_write_does_not_advance_the_running_cursor(monkeypatch):
+    sid = db.canon_id(zany.key(STUDY, "R01"))
+    keep("R01", 1)
+    cursor = zany_source.get_cursor()
+
+    def fail(_):
+        raise RuntimeError("synthetic failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(zany_source, "_persist", fail)
+        with pytest.raises(RuntimeError):
+            zany_source.drain(cursor, {sid})
+    assert cursor.last_event_time is None
+    assert zany_source.drain(cursor, {sid}) == 1

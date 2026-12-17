@@ -64,7 +64,7 @@ Tracks and goal markers use `--lmd-*` variables in `styles/base.css`.
 | Reflecks stops updating | Timeouts and failed requests trigger retries. Look for `UNHEALTHY` after five consecutive failures. |
 | ZANY stops updating | Check the source connection and daemon warnings. A failed ZANY poll leaves Reflecks running. |
 | Cards empty after restart | Each daemon start sets a new [session cutoff](write-path.md#sessions). Earlier events can fall outside the new window. |
-| Daemon exits | Inspect the exception before restarting. Docker can restart it automatically. |
+| Daemon exits | The log shows only the exception type, because error details can contain student data. Docker can restart it automatically. |
 | Duplicate or missing updates | Check that only one daemon runs and inspect the [source cursors](write-path.md#the-cursor-and-duplicates). |
 | **Not saved** | Check the [outbox](read-path.md#saving-a-researchers-input) and confirm whether the action took effect. |
 

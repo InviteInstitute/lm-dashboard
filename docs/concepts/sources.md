@@ -27,6 +27,7 @@ The Dashboard never imports standalone `link_record` or Notebook entries.
 
 The `zany` cursor follows `stored_at`. Each pass rereads five seconds to catch late commits.
 The store's `seq` identifies a row even when two visits reuse the same event ID.
+The daemon fetches program records only for students on live boards. The cursor still advances past rows for other students.
 
 When INVITE's ATLAS deletes study records, `zany_forgotten` tells the daemon to discard the participant's local events and derived data.
 It reloads remaining records for tracked students within the session window.
